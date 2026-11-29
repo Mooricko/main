@@ -3,7 +3,17 @@ import { calculateWordDelayMs, isRtlText } from './textParser';
 import { persianAudioSynth } from './persianSpeechSynth';
 import { farsiOfflineTts } from '../services/tts/farsiOfflineTTS';
 import { playAudioBlob, AudioPlaybackHandle } from '../services/tts/audioUtils';
-import { FarsiTtsEngineType, SynthesisResult } from '../services/tts/types';
+import {
+  FarsiTtsEngineType,
+  SynthesisResult,
+  isKokoroVoice,
+  isKittenVoice,
+  isKittenModelSize,
+} from '../services/tts/types';
+import { KOKORO_VOICE_CATALOG } from '../services/tts/kokoroEngine';
+import { isKokoroSupportedLanguage } from '../services/tts/kokoroNormalizer';
+import { KITTEN_VOICE_CATALOG } from '../services/tts/kittenEngine';
+import { isKittenSupportedLanguage } from '../services/tts/kittenFrontend';
 
 export interface VoiceOption {
   name: string;
@@ -14,6 +24,8 @@ export interface VoiceOption {
   provider: string;
   isFarsi?: boolean;
   isCustom?: boolean;
+  isKokoro?: boolean;
+  isKitten?: boolean;
 }
 
 export type WordSyncCallback = (wordIndex: number) => void;
@@ -312,7 +324,27 @@ class SpeechNarrationService {
       };
     });
 
-    return [...universalCustomVoices, ...farsiProviderVoices, ...mappedSystemVoices];
+    const kokoroVoices: VoiceOption[] = KOKORO_VOICE_CATALOG.map((v) => ({
+      name: `Kokoro-82M — ${v.label} (${v.gender})`,
+      lang: v.accent,
+      voiceURI: `kokoro-${v.id}`,
+      default: false,
+      localService: true,
+      provider: 'Kokoro-82M Local Neural (ONNX q8 · 24 kHz)',
+      isKokoro: true,
+    }));
+
+    const kittenVoices: VoiceOption[] = KITTEN_VOICE_CATALOG.map((v) => ({
+      name: `KittenTTS — ${v.id} (${v.gender})`,
+      lang: 'en-US',
+      voiceURI: `kitten-${v.id}`,
+      default: false,
+      localService: true,
+      provider: 'KittenTTS v0.8 Local Neural (ONNX · 24 kHz)',
+      isKitten: true,
+    }));
+
+    return [...universalCustomVoices, ...kittenVoices, ...kokoroVoices, ...farsiProviderVoices, ...mappedSystemVoices];
   }
 
   /**
@@ -458,6 +490,24 @@ class SpeechNarrationService {
     volume: number = 1.0
   ): void {
     this.stop();
+
+    if (voiceURI === 'kokoro' || voiceURI.startsWith('kokoro-')) {
+      const suffix = voiceURI.startsWith('kokoro-')
+        ? voiceURI.slice('kokoro-'.length)
+        : '';
+      const voice = isKokoroVoice(suffix) ? suffix : farsiOfflineTts.getKokoroVoice();
+      farsiOfflineTts.preview('kokoro', rate, pitch, volume, undefined, undefined, voice);
+      return;
+    }
+
+    if (voiceURI === 'kitten' || voiceURI.startsWith('kitten-')) {
+      const suffix = voiceURI.startsWith('kitten-')
+        ? voiceURI.slice('kitten-'.length)
+        : '';
+      const voice = isKittenVoice(suffix) ? suffix : farsiOfflineTts.getKittenVoice();
+      farsiOfflineTts.preview('kitten', rate, pitch, volume, undefined, undefined, voice);
+      return;
+    }
 
     if (voiceURI === 'farsi-tiny-ava' || voiceURI.startsWith('farsi-tiny-ava-')) {
       const suffix = voiceURI.startsWith('farsi-tiny-ava-')
@@ -802,6 +852,116 @@ class SpeechNarrationService {
       return;
     }
 
+    // 2.5 Route supported English chunks to local KittenTTS v0.8 or Kokoro-82M when selected (Farsi is strictly excluded above)
+    const isExplicitKittenVoice =
+      Boolean(settings.speechVoiceURI) &&
+      (settings.speechVoiceURI === 'kitten' || settings.speechVoiceURI.startsWith('kitten-'));
+
+    const shouldUseKittenTts =
+      !isFarsiContent &&
+      (settings.englishTtsEngine === 'kitten' || isExplicitKittenVoice) &&
+      isKittenSupportedLanguage(detectedLang, chunkText);
+
+    if (shouldUseKittenTts) {
+      this.playKittenTtsChunk({
+        words,
+        chunkWords: this.activeChunkWords,
+        chunkStartIndex: startIndex,
+        chunkEndIndex: this.activeChunkEndIndex,
+        chunkText,
+        detectedLang,
+        currentWpm,
+        settings,
+        onWordSync,
+        onFinished,
+        isPlayingCheck,
+        utteranceId,
+        getCurrentWpm,
+        getWordsSlice,
+        effectiveTotalWords,
+      });
+      return;
+    }
+
+    const isExplicitKokoroVoice =
+      Boolean(settings.speechVoiceURI) &&
+      (settings.speechVoiceURI === 'kokoro' || settings.speechVoiceURI.startsWith('kokoro-'));
+
+    const shouldUseKokoroTts =
+      !isFarsiContent &&
+      (settings.englishTtsEngine === 'kokoro' || isExplicitKokoroVoice) &&
+      isKokoroSupportedLanguage(detectedLang, chunkText);
+
+    if (shouldUseKokoroTts) {
+      this.playKokoroTtsChunk({
+        words,
+        chunkWords: this.activeChunkWords,
+        chunkStartIndex: startIndex,
+        chunkEndIndex: this.activeChunkEndIndex,
+        chunkText,
+        detectedLang,
+        currentWpm,
+        settings,
+        onWordSync,
+        onFinished,
+        isPlayingCheck,
+        utteranceId,
+        getCurrentWpm,
+        getWordsSlice,
+        effectiveTotalWords,
+      });
+      return;
+    }
+
+    this.speakChunkWithWebSpeech({
+      words,
+      startIndex,
+      chunkText,
+      detectedLang,
+      resolvedVoice,
+      currentWpm,
+      settings,
+      onWordSync,
+      onFinished,
+      isPlayingCheck,
+      utteranceId,
+      getCurrentWpm,
+      getWordsSlice,
+      effectiveTotalWords,
+    });
+  }
+
+  private speakChunkWithWebSpeech({
+    words,
+    startIndex,
+    chunkText,
+    detectedLang,
+    resolvedVoice,
+    currentWpm,
+    settings,
+    onWordSync,
+    onFinished,
+    isPlayingCheck,
+    utteranceId,
+    getCurrentWpm,
+    getWordsSlice,
+    effectiveTotalWords,
+  }: {
+    words: HighlightedWordParts[];
+    startIndex: number;
+    chunkText: string;
+    detectedLang: string;
+    resolvedVoice: SpeechSynthesisVoice | null;
+    currentWpm: number;
+    settings: ReaderSettings;
+    onWordSync: WordSyncCallback;
+    onFinished: FinishedCallback;
+    isPlayingCheck: () => boolean;
+    utteranceId: number;
+    getCurrentWpm?: () => number;
+    getWordsSlice?: (startIndex: number, count: number) => Promise<HighlightedWordParts[]>;
+    effectiveTotalWords: number;
+  }): void {
     const synth = this.getSynth();
     if (!synth) {
       this.isSpeaking = false;
@@ -1065,6 +1225,477 @@ class SpeechNarrationService {
       isPlayingCheck,
       utteranceId,
     });
+  }
+
+  /**
+   * Local Kokoro-82M (ONNX q8, 24 kHz) English TTS playback with synchronized word pacing
+   * and automatic fallback to browser System Web Speech API if unavailable.
+   */
+  private async playKokoroTtsChunk({
+    words,
+    chunkWords,
+    chunkStartIndex,
+    chunkEndIndex,
+    chunkText,
+    detectedLang,
+    currentWpm,
+    settings,
+    onWordSync,
+    onFinished,
+    isPlayingCheck,
+    utteranceId,
+    getCurrentWpm,
+    getWordsSlice,
+    effectiveTotalWords,
+  }: {
+    words: HighlightedWordParts[];
+    chunkWords: HighlightedWordParts[];
+    chunkStartIndex: number;
+    chunkEndIndex: number;
+    chunkText: string;
+    detectedLang: string;
+    currentWpm: number;
+    settings: ReaderSettings;
+    onWordSync: WordSyncCallback;
+    onFinished: FinishedCallback;
+    isPlayingCheck: () => boolean;
+    utteranceId: number;
+    getCurrentWpm?: () => number;
+    getWordsSlice?: (startIndex: number, count: number) => Promise<HighlightedWordParts[]>;
+    effectiveTotalWords: number;
+  }): Promise<void> {
+    if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+      return;
+    }
+
+    const uriSuffix = settings.speechVoiceURI?.startsWith('kokoro-')
+      ? settings.speechVoiceURI.slice('kokoro-'.length)
+      : undefined;
+    const selectedKokoroVoice =
+      uriSuffix && isKokoroVoice(uriSuffix)
+        ? uriSuffix
+        : settings.kokoroVoice && isKokoroVoice(settings.kokoroVoice)
+          ? settings.kokoroVoice
+          : farsiOfflineTts.getKokoroVoice();
+
+    const wpmMultiplier = currentWpm / 160;
+    const effectiveSpeed = Math.max(
+      0.5,
+      Math.min(2.0, Number((wpmMultiplier * (settings.speechRateMultiplier || 1.0)).toFixed(2)))
+    );
+    const effectivePitch = Math.max(0.6, Math.min(1.4, settings.speechPitch || 1.0));
+    const effectiveVolume = Math.max(0, Math.min(1, settings.speechVolume ?? 1.0));
+
+    const fallbackToWebSpeech = () => {
+      if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+        return;
+      }
+      const systemVoice = this.resolveVoice(undefined, detectedLang);
+      this.speakChunkWithWebSpeech({
+        words,
+        startIndex: chunkStartIndex,
+        chunkText,
+        detectedLang,
+        resolvedVoice: systemVoice,
+        currentWpm,
+        settings,
+        onWordSync,
+        onFinished,
+        isPlayingCheck,
+        utteranceId,
+        getCurrentWpm,
+        getWordsSlice,
+        effectiveTotalWords,
+      });
+    };
+
+    let synthResult: SynthesisResult;
+    try {
+      synthResult = await farsiOfflineTts.synthesize(chunkText, {
+        engine: 'kokoro',
+        voice: selectedKokoroVoice,
+        lang: detectedLang,
+        speed: effectiveSpeed,
+        pitch: effectivePitch,
+        volume: effectiveVolume,
+        allowFallback: true,
+      });
+    } catch (err: any) {
+      const reason = err?.message || 'Kokoro-82M synthesis failed';
+      console.warn('Kokoro-82M synthesize error, falling back to browser System Voice:', err);
+      farsiOfflineTts.reportFallbackNotice('kokoro', 'system', reason);
+      fallbackToWebSpeech();
+      return;
+    }
+
+    if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+      return;
+    }
+
+    if (!synthResult.success || !synthResult.wavBlob) {
+      console.warn('Kokoro-82M unavailable, falling back to browser System Voice:', synthResult.error);
+      fallbackToWebSpeech();
+      return;
+    }
+
+    const firstWordIndex = typeof chunkWords[0].index === 'number' ? chunkWords[0].index : chunkStartIndex;
+    if (this.lastReportedWordIndex < firstWordIndex) {
+      this.lastReportedWordIndex = firstWordIndex;
+      onWordSync(firstWordIndex);
+    }
+
+    const totalAudioMs =
+      synthResult.durationMs && synthResult.durationMs > 0
+        ? synthResult.durationMs
+        : chunkWords.length * (60000 / currentWpm);
+
+    const wordWeights = chunkWords.map((w) =>
+      calculateWordDelayMs(w, currentWpm, settings.smartPunctuationPause, settings.smartPace)
+    );
+    const sumWeights = wordWeights.reduce((a, b) => a + b, 0) || 1;
+
+    let accumulatedMs = 0;
+    this.clearFarsiWordTimers();
+
+    for (let i = 0; i < chunkWords.length; i++) {
+      const wordObj = chunkWords[i];
+      const wordGlobalIndex = typeof wordObj.index === 'number' ? wordObj.index : chunkStartIndex + i;
+      const wordShareMs = (wordWeights[i] / sumWeights) * totalAudioMs;
+
+      if (i > 0) {
+        const triggerDelay = Math.round(accumulatedMs);
+        const timer = setTimeout(() => {
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            return;
+          }
+          if (wordGlobalIndex > this.lastReportedWordIndex) {
+            this.lastReportedWordIndex = wordGlobalIndex;
+            onWordSync(wordGlobalIndex);
+          }
+        }, triggerDelay);
+        this.farsiWordTimers.push(timer);
+      }
+
+      accumulatedMs += wordShareMs;
+    }
+
+    try {
+      this.activeFarsiPlaybackHandle = await playAudioBlob(synthResult.wavBlob, {
+        volume: effectiveVolume,
+        onStart: () => {
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            this.activeFarsiPlaybackHandle?.stop();
+          }
+        },
+        onEnd: () => {
+          this.clearFarsiWordTimers();
+          this.activeFarsiPlaybackHandle = null;
+
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            return;
+          }
+
+          if (this.lastReportedWordIndex < chunkEndIndex) {
+            this.lastReportedWordIndex = chunkEndIndex;
+            onWordSync(chunkEndIndex);
+          }
+
+          const nextIndex = chunkEndIndex + 1;
+          if (nextIndex < effectiveTotalWords) {
+            const lastWord = chunkWords[chunkWords.length - 1];
+            const pauseDelay = lastWord?.hasSentenceEnd ? 120 : (lastWord?.hasClausePause ? 60 : 25);
+            this.chunkTransitionTimer = setTimeout(() => {
+              if (
+                this.activeUtteranceId !== utteranceId ||
+                !isPlayingCheck() ||
+                !this.isSpeaking
+              ) {
+                return;
+              }
+              this.advanceToNextChunk(
+                nextIndex,
+                settings,
+                onWordSync,
+                onFinished,
+                isPlayingCheck,
+                utteranceId,
+                getCurrentWpm,
+                getWordsSlice,
+                effectiveTotalWords
+              );
+            }, pauseDelay);
+          } else {
+            this.isSpeaking = false;
+            onFinished();
+          }
+        },
+        onError: (err: any) => {
+          this.clearFarsiWordTimers();
+          this.activeFarsiPlaybackHandle = null;
+          const reason = err?.message || 'Audio playback error';
+          console.warn('Kokoro-82M audio playback error, falling back to browser System Voice:', err);
+          farsiOfflineTts.reportFallbackNotice('kokoro', 'system', reason);
+          fallbackToWebSpeech();
+        },
+      });
+    } catch (playErr: any) {
+      this.clearFarsiWordTimers();
+      this.activeFarsiPlaybackHandle = null;
+      const reason = playErr?.message || 'Audio decode error';
+      console.warn('Kokoro-82M playAudioBlob error, falling back to browser System Voice:', playErr);
+      farsiOfflineTts.reportFallbackNotice('kokoro', 'system', reason);
+      fallbackToWebSpeech();
+    }
+  }
+
+  /**
+   * Local KittenTTS v0.8 (ONNX, 24 kHz) English TTS playback with synchronized word pacing
+   * and automatic graceful fallback to browser System Web Speech API if unavailable.
+   */
+  private async playKittenTtsChunk({
+    words,
+    chunkWords,
+    chunkStartIndex,
+    chunkEndIndex,
+    chunkText,
+    detectedLang,
+    currentWpm,
+    settings,
+    onWordSync,
+    onFinished,
+    isPlayingCheck,
+    utteranceId,
+    getCurrentWpm,
+    getWordsSlice,
+    effectiveTotalWords,
+  }: {
+    words: HighlightedWordParts[];
+    chunkWords: HighlightedWordParts[];
+    chunkStartIndex: number;
+    chunkEndIndex: number;
+    chunkText: string;
+    detectedLang: string;
+    currentWpm: number;
+    settings: ReaderSettings;
+    onWordSync: WordSyncCallback;
+    onFinished: FinishedCallback;
+    isPlayingCheck: () => boolean;
+    utteranceId: number;
+    getCurrentWpm?: () => number;
+    getWordsSlice?: (startIndex: number, count: number) => Promise<HighlightedWordParts[]>;
+    effectiveTotalWords: number;
+  }): Promise<void> {
+    if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+      return;
+    }
+
+    const uriSuffix = settings.speechVoiceURI?.startsWith('kitten-')
+      ? settings.speechVoiceURI.slice('kitten-'.length)
+      : undefined;
+    const selectedKittenVoice =
+      uriSuffix && isKittenVoice(uriSuffix)
+        ? uriSuffix
+        : settings.kittenVoice && isKittenVoice(settings.kittenVoice)
+          ? settings.kittenVoice
+          : farsiOfflineTts.getKittenVoice();
+    const selectedModelSize =
+      settings.kittenModelSize && isKittenModelSize(settings.kittenModelSize)
+        ? settings.kittenModelSize
+        : farsiOfflineTts.getKittenModelSize();
+
+    const wpmMultiplier = currentWpm / 160;
+    const effectiveSpeed = Math.max(
+      0.5,
+      Math.min(2.0, Number((wpmMultiplier * (settings.speechRateMultiplier || 1.0)).toFixed(2)))
+    );
+    const effectivePitch = Math.max(0.6, Math.min(1.4, settings.speechPitch || 1.0));
+    const effectiveVolume = Math.max(0, Math.min(1, settings.speechVolume ?? 1.0));
+
+    const fallbackToWebSpeech = () => {
+      if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+        return;
+      }
+      const systemVoice = this.resolveVoice(undefined, detectedLang);
+      this.speakChunkWithWebSpeech({
+        words,
+        startIndex: chunkStartIndex,
+        chunkText,
+        detectedLang,
+        resolvedVoice: systemVoice,
+        currentWpm,
+        settings,
+        onWordSync,
+        onFinished,
+        isPlayingCheck,
+        utteranceId,
+        getCurrentWpm,
+        getWordsSlice,
+        effectiveTotalWords,
+      });
+    };
+
+    let synthResult: SynthesisResult;
+    try {
+      synthResult = await farsiOfflineTts.synthesize(chunkText, {
+        engine: 'kitten',
+        voice: selectedKittenVoice,
+        modelSize: selectedModelSize,
+        lang: detectedLang,
+        speed: effectiveSpeed,
+        pitch: effectivePitch,
+        volume: effectiveVolume,
+        allowFallback: true,
+      });
+    } catch (err: any) {
+      const reason = err?.message || 'KittenTTS synthesis failed';
+      console.warn('KittenTTS synthesize error, falling back to browser System Voice:', err);
+      farsiOfflineTts.reportFallbackNotice('kitten', 'system', reason);
+      fallbackToWebSpeech();
+      return;
+    }
+
+    if (this.activeUtteranceId !== utteranceId || !isPlayingCheck() || !this.isSpeaking) {
+      return;
+    }
+
+    if (!synthResult.success || !synthResult.wavBlob) {
+      console.warn('KittenTTS unavailable, falling back to browser System Voice:', synthResult.error);
+      fallbackToWebSpeech();
+      return;
+    }
+
+    const firstWordIndex = typeof chunkWords[0].index === 'number' ? chunkWords[0].index : chunkStartIndex;
+    if (this.lastReportedWordIndex < firstWordIndex) {
+      this.lastReportedWordIndex = firstWordIndex;
+      onWordSync(firstWordIndex);
+    }
+
+    const totalAudioMs =
+      synthResult.durationMs && synthResult.durationMs > 0
+        ? synthResult.durationMs
+        : chunkWords.length * (60000 / currentWpm);
+
+    const wordWeights = chunkWords.map((w) =>
+      calculateWordDelayMs(w, currentWpm, settings.smartPunctuationPause, settings.smartPace)
+    );
+    const sumWeights = wordWeights.reduce((a, b) => a + b, 0) || 1;
+
+    let accumulatedMs = 0;
+    this.clearFarsiWordTimers();
+
+    for (let i = 0; i < chunkWords.length; i++) {
+      const wordObj = chunkWords[i];
+      const wordGlobalIndex = typeof wordObj.index === 'number' ? wordObj.index : chunkStartIndex + i;
+      const wordShareMs = (wordWeights[i] / sumWeights) * totalAudioMs;
+
+      if (i > 0) {
+        const triggerDelay = Math.round(accumulatedMs);
+        const timer = setTimeout(() => {
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            return;
+          }
+          if (wordGlobalIndex > this.lastReportedWordIndex) {
+            this.lastReportedWordIndex = wordGlobalIndex;
+            onWordSync(wordGlobalIndex);
+          }
+        }, triggerDelay);
+        this.farsiWordTimers.push(timer);
+      }
+
+      accumulatedMs += wordShareMs;
+    }
+
+    try {
+      this.activeFarsiPlaybackHandle = await playAudioBlob(synthResult.wavBlob, {
+        volume: effectiveVolume,
+        onStart: () => {
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            this.activeFarsiPlaybackHandle?.stop();
+          }
+        },
+        onEnd: () => {
+          this.clearFarsiWordTimers();
+          this.activeFarsiPlaybackHandle = null;
+
+          if (
+            this.activeUtteranceId !== utteranceId ||
+            !isPlayingCheck() ||
+            !this.isSpeaking
+          ) {
+            return;
+          }
+
+          if (this.lastReportedWordIndex < chunkEndIndex) {
+            this.lastReportedWordIndex = chunkEndIndex;
+            onWordSync(chunkEndIndex);
+          }
+
+          const nextIndex = chunkEndIndex + 1;
+          if (nextIndex < effectiveTotalWords) {
+            const lastWord = chunkWords[chunkWords.length - 1];
+            const pauseDelay = lastWord?.hasSentenceEnd ? 120 : (lastWord?.hasClausePause ? 60 : 25);
+            this.chunkTransitionTimer = setTimeout(() => {
+              if (
+                this.activeUtteranceId !== utteranceId ||
+                !isPlayingCheck() ||
+                !this.isSpeaking
+              ) {
+                return;
+              }
+              this.advanceToNextChunk(
+                nextIndex,
+                settings,
+                onWordSync,
+                onFinished,
+                isPlayingCheck,
+                utteranceId,
+                getCurrentWpm,
+                getWordsSlice,
+                effectiveTotalWords
+              );
+            }, pauseDelay);
+          } else {
+            this.isSpeaking = false;
+            onFinished();
+          }
+        },
+        onError: (err: any) => {
+          this.clearFarsiWordTimers();
+          this.activeFarsiPlaybackHandle = null;
+          const reason = err?.message || 'Audio playback error';
+          console.warn('KittenTTS audio playback error, falling back to browser System Voice:', err);
+          farsiOfflineTts.reportFallbackNotice('kitten', 'system', reason);
+          fallbackToWebSpeech();
+        },
+      });
+    } catch (playErr: any) {
+      this.clearFarsiWordTimers();
+      this.activeFarsiPlaybackHandle = null;
+      const reason = playErr?.message || 'Audio decode error';
+      console.warn('KittenTTS playAudioBlob error, falling back to browser System Voice:', playErr);
+      farsiOfflineTts.reportFallbackNotice('kitten', 'system', reason);
+      fallbackToWebSpeech();
+    }
   }
 
   /**

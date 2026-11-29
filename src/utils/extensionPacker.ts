@@ -60,15 +60,24 @@ export async function downloadExtensionPackage(): Promise<void> {
     if (tinyAvaJson) zip.file('tiny-ava-v2.json', tinyAvaJson);
 
     const wasmFolder = zip.folder('wasm');
-    const [ortWasmRes, ortMjsRes] = await Promise.all([
+    const wasmTransformersFolder = wasmFolder?.folder('transformers');
+    const [ortWasmRes, ortMjsRes, jsepWasmRes, jsepMjsRes] = await Promise.all([
       fetch('./wasm/ort-wasm-simd-threaded.wasm').catch(() => null),
       fetch('./wasm/ort-wasm-simd-threaded.mjs').catch(() => null),
+      fetch('./wasm/transformers/ort-wasm-simd-threaded.jsep.wasm').catch(() => null),
+      fetch('./wasm/transformers/ort-wasm-simd-threaded.jsep.mjs').catch(() => null),
     ]);
     if (ortWasmRes && ortWasmRes.ok) {
       wasmFolder?.file('ort-wasm-simd-threaded.wasm', await ortWasmRes.blob());
     }
     if (ortMjsRes && ortMjsRes.ok) {
       wasmFolder?.file('ort-wasm-simd-threaded.mjs', await ortMjsRes.text());
+    }
+    if (jsepWasmRes && jsepWasmRes.ok) {
+      wasmTransformersFolder?.file('ort-wasm-simd-threaded.jsep.wasm', await jsepWasmRes.blob());
+    }
+    if (jsepMjsRes && jsepMjsRes.ok) {
+      wasmTransformersFolder?.file('ort-wasm-simd-threaded.jsep.mjs', await jsepMjsRes.text());
     }
   } catch (err) {
     console.warn('Failed to fetch extension scripts:', err);

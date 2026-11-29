@@ -16,14 +16,17 @@ async function bundleTts() {
     globalName: 'AdhdReaderTts',
     platform: 'browser',
     target: 'es2020',
+    alias: {
+      'kokoro-js': path.join(rootDir, 'node_modules/kokoro-js/dist/kokoro.web.js'),
+    },
     external: ['node:*', 'module', 'fs', 'path', 'onnxruntime-web', 'onnxruntime-web/wasm'],
     sourcemap: false,
-    minify: false,
+    minify: true,
   });
 
-  const extDir = path.join(rootDir, 'public/extension');
-  if (fs.existsSync(extDir)) {
-    fs.copyFileSync(outFile, path.join(extDir, 'tts-engine.bundle.js'));
+  const distDir = path.join(rootDir, 'dist');
+  if (fs.existsSync(distDir)) {
+    fs.copyFileSync(outFile, path.join(distDir, 'tts-engine.bundle.js'));
   }
 
   console.log(`✓ Generated canonical TTS engine bundle (${(fs.statSync(outFile).size / 1024).toFixed(1)} KB)`);

@@ -51,6 +51,10 @@ export interface ReaderSettings {
   speechRateMultiplier: number; // Fine-tuning rate multiplier (0.7 to 1.3, default 1.0)
   farsiTtsEngine?: 'espeak' | 'piper' | 'tiny-ava' | 'custom'; // Offline Farsi TTS: eSpeak NG WASM, Piper ONNX, tiny-ava v2 ONNX, or user's own endpoint
   tinyAvaVoice?: 'parisa' | 'mana' | 'maya'; // tiny-ava v2 speaker: parisa (default), mana, or maya (EN)
+  englishTtsEngine?: 'system' | 'kokoro' | 'kitten' | 'custom'; // English TTS: browser system voice, Kokoro-82M (q8), KittenTTS v0.8, or custom endpoint
+  kokoroVoice?: 'af_heart' | 'af_bella' | 'af_nicole' | 'af_sarah' | 'am_adam' | 'am_michael' | 'bf_emma' | 'bm_george'; // Kokoro-82M English voice
+  kittenVoice?: 'Bella' | 'Jasper' | 'Luna' | 'Bruno' | 'Rosie' | 'Hugo' | 'Kiki' | 'Leo'; // KittenTTS v0.8 English voice
+  kittenModelSize?: 'nano-int8' | 'nano-fp32' | 'micro' | 'mini'; // KittenTTS v0.8 model variant (micro default)
   farsiTtsSpeed?: number; // 0.5 to 2.0 (default 1.0)
   farsiTtsPitch?: number; // 0.6 to 1.4 (default 1.0)
   doNotDisturb: boolean; // Turns off all notifications when timer is set

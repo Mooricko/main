@@ -542,7 +542,7 @@ export default function App() {
     };
   }, []);
 
-  // Surface non-blocking Farsi TTS fallback notices (e.g. tiny-ava offline/WASM/OOM -> Piper/eSpeak)
+  // Surface non-blocking TTS fallback notices (e.g. tiny-ava -> Piper/eSpeak, Kokoro -> System Voice)
   useEffect(() => {
     return farsiOfflineTts.subscribeStatusNotice((notice) => {
       if (notice?.message) {
@@ -550,6 +550,50 @@ export default function App() {
       }
     });
   }, [showToast]);
+
+  // Track one-time Kokoro-82M (~92 MB) download progress so users see live progress even when settings are closed
+  const [kokoroDownloadProgress, setKokoroDownloadProgress] = useState<{
+    active: boolean;
+    percent: number;
+    detail?: string;
+  }>({ active: false, percent: 0 });
+
+  useEffect(() => {
+    return farsiOfflineTts.subscribeKokoroCache((info) => {
+      if (info.status === 'downloading') {
+        setKokoroDownloadProgress({
+          active: true,
+          percent: info.downloadProgress || 0,
+          detail: info.statusDetail,
+        });
+      } else {
+        setKokoroDownloadProgress((prev) => (prev.active ? { active: false, percent: 100 } : prev));
+      }
+    });
+  }, []);
+
+  // Track one-time KittenTTS download progress so users see live progress even when settings are closed
+  const [kittenDownloadProgress, setKittenDownloadProgress] = useState<{
+    active: boolean;
+    percent: number;
+    modelSize?: string;
+    detail?: string;
+  }>({ active: false, percent: 0 });
+
+  useEffect(() => {
+    return farsiOfflineTts.subscribeKittenCache((info) => {
+      if (info.status === 'downloading') {
+        setKittenDownloadProgress({
+          active: true,
+          percent: info.downloadProgress || 0,
+          modelSize: info.modelSize,
+          detail: info.statusDetail,
+        });
+      } else {
+        setKittenDownloadProgress((prev) => (prev.active ? { active: false, percent: 100 } : prev));
+      }
+    });
+  }, []);
 
   // Warm-up Mode Session Tracking (Gradually increases speed over first 300 words)
   const [sessionWordsRead, setSessionWordsRead] = useState(0);
@@ -1788,6 +1832,7 @@ export default function App() {
           showToast(`⚡ Captured text loaded into Khoroos Reader!`);
         }}
         settings={settings}
+        onUpdateSettings={handleUpdateSettings}
         initialTab={extensionHubInitialTab}
       />
 
@@ -1875,6 +1920,58 @@ export default function App() {
               <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">MD</span>
             </div>
           </div>
+        </div>
+      )}
+      {/* One-time Kokoro-82M (~92 MB) download progress indicator during playback */}
+      {kokoroDownloadProgress.active && !isSettingsOpen && !isExtensionHubOpen && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 w-72 p-3 rounded-xl border border-blue-500/40 bg-slate-900/95 text-slate-100 shadow-2xl backdrop-blur-md space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span>Caching Kokoro-82M (~92 MB)</span>
+            <span className="font-mono tabular-nums text-blue-400">
+              {kokoroDownloadProgress.percent}%
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-blue-500 transition-all duration-300"
+              style={{ width: `${kokoroDownloadProgress.percent}%` }}
+            />
+          </div>
+          {kokoroDownloadProgress.detail && (
+            <div className="text-[10px] font-mono text-slate-400 truncate">
+              {kokoroDownloadProgress.detail}
+            </div>
+          )}
+        </div>
+      )}
+      {/* One-time KittenTTS v0.8 download progress indicator during playback */}
+      {kittenDownloadProgress.active && !isSettingsOpen && !isExtensionHubOpen && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 w-72 p-3 rounded-xl border border-emerald-500/40 bg-slate-900/95 text-slate-100 shadow-2xl backdrop-blur-md space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span>Caching KittenTTS ({kittenDownloadProgress.modelSize || 'micro'})</span>
+            <span className="font-mono tabular-nums text-emerald-400">
+              {kittenDownloadProgress.percent}%
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${kittenDownloadProgress.percent}%` }}
+            />
+          </div>
+          {kittenDownloadProgress.detail && (
+            <div className="text-[10px] font-mono text-slate-400 truncate">
+              {kittenDownloadProgress.detail}
+            </div>
+          )}
         </div>
       )}
     </div>

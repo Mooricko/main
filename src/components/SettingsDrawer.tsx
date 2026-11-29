@@ -48,10 +48,25 @@ import { farsiOfflineTts } from '../services/tts/farsiOfflineTTS';
 import {
   PiperCacheInfo,
   TinyAvaCacheInfo,
+  KokoroCacheInfo,
+  KittenCacheInfo,
   TinyAvaVoiceId,
+  KokoroVoiceId,
+  KittenVoiceId,
+  KittenModelSize,
   FarsiTtsEngineType,
   CustomTtsConfig,
+  isKokoroVoice,
+  isKittenVoice,
+  isKittenModelSize,
 } from '../services/tts/types';
+import { KOKORO_VOICE_CATALOG, KOKORO_MODEL_ID } from '../services/tts/kokoroEngine';
+import {
+  KITTEN_VOICE_CATALOG,
+  KITTEN_MODEL_CATALOG,
+  KITTEN_MODEL_LIST,
+  DEFAULT_KITTEN_MODEL_SIZE,
+} from '../services/tts/kittenEngine';
 import {
   loadCustomTtsConfig,
   saveCustomTtsConfig,
@@ -113,11 +128,32 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     }
   }, [isOpen]);
 
-  // English Custom Endpoint State
+  // English Custom Endpoint & Kokoro-82M Local Neural State
   const [englishCustomConfig, setEnglishCustomConfig] = useState<CustomTtsConfig>(DEFAULT_CUSTOM_TTS_CONFIG);
   const [englishCustomKeyInput, setEnglishCustomKeyInput] = useState('');
   const [isEnglishCustomTesting, setIsEnglishCustomTesting] = useState(false);
   const [englishTtsNotice, setEnglishTtsNotice] = useState<string | null>(null);
+  const [kokoroCache, setKokoroCache] = useState<KokoroCacheInfo>({
+    status: 'not_cached',
+    modelName: KOKORO_MODEL_ID,
+    dtype: 'q8',
+    sizeBytes: 0,
+    downloadProgress: 0,
+    isOfflineReady: false,
+  });
+  const [isKokoroPreviewPlaying, setIsKokoroPreviewPlaying] = useState(false);
+  const [kittenCache, setKittenCache] = useState<KittenCacheInfo>({
+    status: 'not_cached',
+    modelSize: DEFAULT_KITTEN_MODEL_SIZE,
+    modelName: KITTEN_MODEL_CATALOG[DEFAULT_KITTEN_MODEL_SIZE].repoId,
+    quantization: KITTEN_MODEL_CATALOG[DEFAULT_KITTEN_MODEL_SIZE].quantization,
+    activeDevice: 'wasm',
+    sizeBytes: 0,
+    downloadProgress: 0,
+    cachedModels: [],
+    isOfflineReady: false,
+  });
+  const [isKittenPreviewPlaying, setIsKittenPreviewPlaying] = useState(false);
 
   // Offline Farsi TTS (eSpeak NG / Piper / tiny-ava v2) & Farsi Custom Endpoint State
   const [piperCache, setPiperCache] = useState<PiperCacheInfo>({
@@ -147,8 +183,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     const unsubTinyAva = farsiOfflineTts.subscribeTinyAvaCache((info) => {
       setTinyAvaCache(info);
     });
+    const unsubKokoro = farsiOfflineTts.subscribeKokoroCache((info) => {
+      setKokoroCache(info);
+    });
+    const unsubKitten = farsiOfflineTts.subscribeKittenCache((info) => {
+      setKittenCache(info);
+    });
     const unsubStatusNotice = farsiOfflineTts.subscribeStatusNotice((notice) => {
-      if (notice?.message) {
+      if (!notice?.message) return;
+      if (notice.requestedEngine === 'kokoro' || notice.requestedEngine === 'kitten') {
+        setEnglishTtsNotice(notice.message);
+      } else {
         setFarsiTtsNotice(notice.message);
       }
     });
@@ -170,6 +215,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     return () => {
       unsubPiper();
       unsubTinyAva();
+      unsubKokoro();
+      unsubKitten();
       unsubStatusNotice();
     };
   }, []);
@@ -178,6 +225,26 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const currentTinyAvaVoice: TinyAvaVoiceId = settings.tinyAvaVoice || farsiOfflineTts.getTinyAvaVoice();
   const cachedTinyAvaVoices = tinyAvaCache.cachedVoices || (tinyAvaCache.isOfflineReady ? ['parisa'] : []);
   const isSelectedTinyAvaVoiceCached = cachedTinyAvaVoices.includes(currentTinyAvaVoice);
+  const currentKokoroVoice: KokoroVoiceId = settings.kokoroVoice || farsiOfflineTts.getKokoroVoice();
+  const currentKittenVoice: KittenVoiceId = settings.kittenVoice || farsiOfflineTts.getKittenVoice();
+  const currentKittenModelSize: KittenModelSize =
+    settings.kittenModelSize && isKittenModelSize(settings.kittenModelSize)
+      ? settings.kittenModelSize
+      : farsiOfflineTts.getKittenModelSize();
+  const currentKittenSpec = KITTEN_MODEL_CATALOG[currentKittenModelSize];
+  const cachedKittenModels = kittenCache.cachedModels || (kittenCache.isOfflineReady ? [kittenCache.modelSize] : []);
+  const isSelectedKittenModelCached =
+    (kittenCache.modelSize === currentKittenModelSize && kittenCache.isOfflineReady) ||
+    cachedKittenModels.includes(currentKittenModelSize);
+  const currentEnglishEngine: 'system' | 'kokoro' | 'kitten' | 'custom' =
+    settings.englishTtsEngine ||
+    (settings.speechVoiceURI === 'english-custom' || settings.speechVoiceURI === 'custom-endpoint'
+      ? 'custom'
+      : settings.speechVoiceURI === 'kitten' || settings.speechVoiceURI?.startsWith('kitten-')
+        ? 'kitten'
+        : settings.speechVoiceURI === 'kokoro' || settings.speechVoiceURI?.startsWith('kokoro-')
+          ? 'kokoro'
+          : 'system');
 
   // English Custom Endpoint Handlers
   const handleSaveEnglishCustomConfig = async () => {
@@ -235,6 +302,185 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setEnglishCustomKeyInput('');
     setEnglishTtsNotice('English Custom TTS endpoint cleared.');
     setTimeout(() => setEnglishTtsNotice(null), 3000);
+  };
+
+  // Kokoro-82M & KittenTTS v0.8 (English-only Local Neural ONNX) Handlers
+  const handleSelectEnglishEngine = (engine: 'system' | 'kokoro' | 'kitten' | 'custom') => {
+    // Release KittenTTS WASM session when switching away to free memory
+    if (currentEnglishEngine === 'kitten' && engine !== 'kitten') {
+      void farsiOfflineTts.releaseKittenSession();
+    }
+
+    if (engine === 'kitten') {
+      farsiOfflineTts.setKittenVoice(currentKittenVoice);
+      farsiOfflineTts.setKittenModelSize(currentKittenModelSize);
+      onUpdateSettings({
+        englishTtsEngine: 'kitten',
+        kittenVoice: currentKittenVoice,
+        kittenModelSize: currentKittenModelSize,
+        speechVoiceURI: `kitten-${currentKittenVoice}`,
+      });
+      if (!isSelectedKittenModelCached) {
+        setEnglishTtsNotice(
+          `KittenTTS ${currentKittenSpec.shortLabel} (${currentKittenSpec.sizeLabel}) not yet cached. Download once for 100% offline English playback, or play to lazy-fetch with System Voice fallback.`
+        );
+      } else {
+        setEnglishTtsNotice(null);
+      }
+    } else if (engine === 'kokoro') {
+      farsiOfflineTts.setKokoroVoice(currentKokoroVoice);
+      onUpdateSettings({
+        englishTtsEngine: 'kokoro',
+        kokoroVoice: currentKokoroVoice,
+        speechVoiceURI: `kokoro-${currentKokoroVoice}`,
+      });
+      if (!kokoroCache.isOfflineReady) {
+        setEnglishTtsNotice(
+          'Kokoro-82M (q8, ~92 MB) not yet cached. Download once for 100% offline English playback, or play to lazy-fetch with System Voice fallback.'
+        );
+      } else {
+        setEnglishTtsNotice(null);
+      }
+    } else if (engine === 'custom') {
+      onUpdateSettings({
+        englishTtsEngine: 'custom',
+        speechVoiceURI: 'english-custom',
+      });
+      setEnglishTtsNotice('English Custom TTS endpoint selected. Configure your OpenAI-compatible server below.');
+    } else {
+      const nextVoiceURI =
+        settings.speechVoiceURI?.startsWith('kokoro-') ||
+        settings.speechVoiceURI === 'kokoro' ||
+        settings.speechVoiceURI?.startsWith('kitten-') ||
+        settings.speechVoiceURI === 'kitten' ||
+        settings.speechVoiceURI === 'english-custom' ||
+        settings.speechVoiceURI === 'custom-endpoint'
+          ? ''
+          : settings.speechVoiceURI;
+      onUpdateSettings({
+        englishTtsEngine: 'system',
+        speechVoiceURI: nextVoiceURI,
+      });
+      setEnglishTtsNotice(null);
+    }
+  };
+
+  const handleSelectKokoroVoice = (voice: KokoroVoiceId) => {
+    farsiOfflineTts.setKokoroVoice(voice);
+    onUpdateSettings({
+      englishTtsEngine: 'kokoro',
+      kokoroVoice: voice,
+      speechVoiceURI: `kokoro-${voice}`,
+    });
+  };
+
+  const handleDownloadKokoro = async () => {
+    setEnglishTtsNotice('Downloading Kokoro-82M (q8 ONNX, ~92 MB) to browser cache...');
+    const ok = await farsiOfflineTts.downloadKokoroModel();
+    if (ok) {
+      setEnglishTtsNotice('Kokoro-82M (q8) cached and ready 100% offline for English.');
+      setTimeout(() => setEnglishTtsNotice(null), 5000);
+    } else {
+      setEnglishTtsNotice('Kokoro-82M download failed. Browser System Voice fallback remains active.');
+    }
+  };
+
+  const handleClearKokoroCache = async () => {
+    await farsiOfflineTts.clearKokoroCache();
+    setEnglishTtsNotice('Cached Kokoro-82M models cleared.');
+    setTimeout(() => setEnglishTtsNotice(null), 3000);
+  };
+
+  const handleTestKokoroTts = async () => {
+    setIsKokoroPreviewPlaying(true);
+    try {
+      await farsiOfflineTts.preview(
+        'kokoro',
+        1.0,
+        settings.speechPitch || 1.0,
+        settings.speechVolume,
+        (fallbackReason) => {
+          setEnglishTtsNotice(fallbackReason);
+        },
+        undefined,
+        currentKokoroVoice
+      );
+    } catch (err: any) {
+      setEnglishTtsNotice(`Kokoro-82M error: ${err?.message || 'Synthesis failed'}`);
+    } finally {
+      setTimeout(() => setIsKokoroPreviewPlaying(false), 2800);
+    }
+  };
+
+  const handleSelectKittenVoice = (voice: KittenVoiceId) => {
+    farsiOfflineTts.setKittenVoice(voice);
+    onUpdateSettings({
+      englishTtsEngine: 'kitten',
+      kittenVoice: voice,
+      kittenModelSize: currentKittenModelSize,
+      speechVoiceURI: `kitten-${voice}`,
+    });
+  };
+
+  const handleSelectKittenModelSize = (size: KittenModelSize) => {
+    farsiOfflineTts.setKittenModelSize(size);
+    onUpdateSettings({
+      englishTtsEngine: 'kitten',
+      kittenModelSize: size,
+      kittenVoice: currentKittenVoice,
+      speechVoiceURI: `kitten-${currentKittenVoice}`,
+    });
+    const spec = KITTEN_MODEL_CATALOG[size];
+    if (!cachedKittenModels.includes(size)) {
+      setEnglishTtsNotice(
+        `Switched to KittenTTS ${spec.shortLabel} (${spec.sizeLabel}). Download once to cache offline.`
+      );
+    } else {
+      setEnglishTtsNotice(null);
+    }
+  };
+
+  const handleDownloadKitten = async () => {
+    setEnglishTtsNotice(
+      `Downloading KittenTTS ${currentKittenSpec.shortLabel} (${currentKittenSpec.sizeLabel}) to browser cache...`
+    );
+    const ok = await farsiOfflineTts.downloadKittenModel(undefined, currentKittenModelSize);
+    if (ok) {
+      setEnglishTtsNotice(
+        `KittenTTS ${currentKittenSpec.shortLabel} cached and ready 100% offline for English.`
+      );
+      setTimeout(() => setEnglishTtsNotice(null), 5000);
+    } else {
+      setEnglishTtsNotice('KittenTTS download failed. Browser System Voice fallback remains active.');
+    }
+  };
+
+  const handleClearKittenCache = async () => {
+    await farsiOfflineTts.clearKittenCache();
+    setEnglishTtsNotice('Cached KittenTTS models cleared.');
+    setTimeout(() => setEnglishTtsNotice(null), 3000);
+  };
+
+  const handleTestKittenTts = async () => {
+    setIsKittenPreviewPlaying(true);
+    try {
+      await farsiOfflineTts.preview(
+        'kitten',
+        1.0,
+        settings.speechPitch || 1.0,
+        settings.speechVolume,
+        (fallbackReason) => {
+          setEnglishTtsNotice(fallbackReason);
+        },
+        undefined,
+        currentKittenVoice,
+        currentKittenModelSize
+      );
+    } catch (err: any) {
+      setEnglishTtsNotice(`KittenTTS error: ${err?.message || 'Synthesis failed'}`);
+    } finally {
+      setTimeout(() => setIsKittenPreviewPlaying(false), 2800);
+    }
   };
 
   // Farsi Engine & Custom Endpoint Handlers
@@ -1423,6 +1669,455 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   {/* ENGLISH TTS SETTINGS */}
                   {selectedTtsLang === 'english' && (
                     <div className="space-y-4">
+                      {/* 3-Way English Speech Engine Selector */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className={`font-semibold ${theme.textPrimary} flex items-center gap-1.5`}>
+                            <Cpu className="w-3.5 h-3.5 text-blue-500" />
+                            English Speech Engine
+                          </span>
+                          <span className={`text-[10px] font-mono ${theme.textMuted}`}>
+                            Farsi stays on Farsi engines
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            id="english-engine-system-btn"
+                            type="button"
+                            onClick={() => handleSelectEnglishEngine('system')}
+                            className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              currentEnglishEngine === 'system'
+                                ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
+                                : `${theme.borderClass} ${theme.inputBg} hover:border-slate-500/40`
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className={`text-xs font-semibold ${theme.textPrimary} truncate`}>System Voice</span>
+                              {currentEnglishEngine === 'system' && <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
+                            </div>
+                            <p className={`text-[10px] ${theme.textMuted} leading-tight`}>Built-in browser</p>
+                          </button>
+
+                          <button
+                            id="english-engine-kitten-btn"
+                            type="button"
+                            onClick={() => handleSelectEnglishEngine('kitten')}
+                            className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              currentEnglishEngine === 'kitten'
+                                ? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30'
+                                : `${theme.borderClass} ${theme.inputBg} hover:border-slate-500/40`
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className={`text-xs font-semibold ${theme.textPrimary} flex items-center gap-1 truncate`}>
+                                <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" />
+                                <span className="truncate">KittenTTS v0.8</span>
+                              </span>
+                              {currentEnglishEngine === 'kitten' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                            </div>
+                            <p className={`text-[10px] ${theme.textMuted} leading-tight`}>Local ONNX (~25–80 MB)</p>
+                          </button>
+
+                          <button
+                            id="english-engine-kokoro-btn"
+                            type="button"
+                            onClick={() => handleSelectEnglishEngine('kokoro')}
+                            className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              currentEnglishEngine === 'kokoro'
+                                ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
+                                : `${theme.borderClass} ${theme.inputBg} hover:border-slate-500/40`
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className={`text-xs font-semibold ${theme.textPrimary} flex items-center gap-1 truncate`}>
+                                <Sparkles className="w-3 h-3 text-blue-500 shrink-0" />
+                                <span className="truncate">Kokoro-82M</span>
+                              </span>
+                              {currentEnglishEngine === 'kokoro' && <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
+                            </div>
+                            <p className={`text-[10px] ${theme.textMuted} leading-tight`}>Local q8 (~92 MB)</p>
+                          </button>
+
+                          <button
+                            id="english-engine-custom-btn"
+                            type="button"
+                            onClick={() => handleSelectEnglishEngine('custom')}
+                            className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              currentEnglishEngine === 'custom'
+                                ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
+                                : `${theme.borderClass} ${theme.inputBg} hover:border-slate-500/40`
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className={`text-xs font-semibold ${theme.textPrimary} truncate`}>Custom API</span>
+                              {currentEnglishEngine === 'custom' && <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
+                            </div>
+                            <p className={`text-[10px] ${theme.textMuted} leading-tight`}>OpenAI / BYO</p>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* KittenTTS v0.8 Local Neural Panel (English Only) */}
+                      {currentEnglishEngine === 'kitten' && (
+                        <div className={`p-3 rounded-xl border ${theme.borderClass} ${theme.inputBg} space-y-3`}>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className={`font-semibold ${theme.textPrimary}`}>
+                                KittenTTS Model Size
+                              </span>
+                              <span className={`text-[10px] font-mono ${theme.textMuted}`}>
+                                24 kHz ONNX · EN only
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {KITTEN_MODEL_LIST.map((m) => {
+                                const isSelected = currentKittenModelSize === m.id;
+                                const isCached = cachedKittenModels.includes(m.id);
+                                return (
+                                  <button
+                                    key={m.id}
+                                    id={`kitten-model-${m.id}-btn`}
+                                    type="button"
+                                    onClick={() => handleSelectKittenModelSize(m.id)}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400'
+                                        : `${theme.borderClass} ${theme.accentSurface} ${theme.textMuted} hover:border-slate-500/40`
+                                    }`}
+                                  >
+                                    <div className={`text-xs font-semibold flex items-center justify-between gap-1 ${isSelected ? 'text-emerald-400' : theme.textPrimary}`}>
+                                      <span className="truncate">{m.shortLabel}</span>
+                                      <span className="text-[10px] font-mono opacity-80 shrink-0">{m.sizeLabel}</span>
+                                    </div>
+                                    <div className={`text-[10px] ${theme.textMuted} truncate flex items-center justify-between gap-1`}>
+                                      <span className="truncate">{m.quantization === 'fp32' ? 'FP32 · WebGPU/WASM' : 'int8 · WASM'}</span>
+                                      {isCached && <span className="text-emerald-500 font-medium shrink-0">Cached</span>}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className={`font-semibold ${theme.textPrimary}`}>
+                                KittenTTS English Voice (8 Presets)
+                              </span>
+                              <span className={`text-[10px] font-mono ${theme.textMuted}`}>
+                                eSpeak-NG G2P
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {KITTEN_VOICE_CATALOG.map((v) => {
+                                const isSelected = currentKittenVoice === v.id;
+                                return (
+                                  <button
+                                    key={v.id}
+                                    type="button"
+                                    onClick={() => handleSelectKittenVoice(v.id)}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400'
+                                        : `${theme.borderClass} ${theme.accentSurface} ${theme.textMuted} hover:border-slate-500/40`
+                                    }`}
+                                  >
+                                    <div className={`text-xs font-semibold flex items-center justify-between gap-1 ${isSelected ? 'text-emerald-400' : theme.textPrimary}`}>
+                                      <span className="truncate">{v.id}</span>
+                                      <span className="text-[10px] font-mono opacity-80 shrink-0">{v.gender}</span>
+                                    </div>
+                                    <div className={`text-[10px] ${theme.textMuted} truncate`}>
+                                      {v.description}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
+                            <span className={`font-semibold ${theme.textPrimary} flex items-center gap-1.5`}>
+                              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                              KittenTTS Model Cache
+                            </span>
+
+                            {kittenCache.status === 'downloading' ? (
+                              <span className="flex items-center gap-1 text-[11px] font-mono tabular-nums font-medium text-amber-500">
+                                <Activity className="w-3 h-3 animate-spin" />
+                                {kittenCache.loadedBytes && kittenCache.totalBytes
+                                  ? `${(kittenCache.loadedBytes / (1024 * 1024)).toFixed(1)} / ${(kittenCache.totalBytes / (1024 * 1024)).toFixed(1)} MB (${kittenCache.downloadProgress}%)`
+                                  : `${kittenCache.downloadProgress}%`}
+                              </span>
+                            ) : isSelectedKittenModelCached ? (
+                              <span className="text-[11px] font-medium text-emerald-500">
+                                Cached offline{kittenCache.sizeBytes > 0 ? ` (${(kittenCache.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : ''}
+                              </span>
+                            ) : (
+                              <span className={`text-[11px] ${theme.textMuted}`}>
+                                One-time download ({currentKittenSpec.sizeLabel})
+                              </span>
+                            )}
+                          </div>
+
+                          {kittenCache.status === 'downloading' && (
+                            <div className="space-y-1">
+                              <div className={`w-full ${theme.sliderTrack} h-1.5 rounded-full overflow-hidden`}>
+                                <div
+                                  className="bg-emerald-500 h-full transition-all duration-300"
+                                  style={{ width: `${kittenCache.downloadProgress}%` }}
+                                />
+                              </div>
+                              {kittenCache.statusDetail && (
+                                <div className={`text-[10px] font-mono ${theme.textMuted}`}>{kittenCache.statusDetail}</div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {!isSelectedKittenModelCached && (
+                                <button
+                                  id="download-kitten-btn"
+                                  type="button"
+                                  onClick={handleDownloadKitten}
+                                  disabled={kittenCache.status === 'downloading'}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>
+                                    {kittenCache.status === 'downloading'
+                                      ? `Downloading (${kittenCache.downloadProgress}%)...`
+                                      : `Download ${currentKittenSpec.shortLabel} (${currentKittenSpec.sizeLabel})`}
+                                  </span>
+                                </button>
+                              )}
+
+                              {(isSelectedKittenModelCached || cachedKittenModels.length > 0) && (
+                                <button
+                                  id="clear-kitten-cache-btn"
+                                  type="button"
+                                  onClick={handleClearKittenCache}
+                                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border ${theme.borderClass} text-xs ${theme.textMuted} hover:text-red-500 transition-colors cursor-pointer`}
+                                  title="Clear cached KittenTTS model weights from browser storage"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Clear cached models</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <button
+                              id="test-kitten-btn"
+                              type="button"
+                              onClick={handleTestKittenTts}
+                              disabled={isKittenPreviewPlaying}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>{isKittenPreviewPlaying ? 'Speaking...' : 'Test Kitten Voice'}</span>
+                            </button>
+                          </div>
+
+                          {englishTtsNotice && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[11px] flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{englishTtsNotice}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEnglishTtsNotice(null);
+                                  farsiOfflineTts.clearStatusNotice();
+                                }}
+                                aria-label="Dismiss English TTS notice"
+                                className="opacity-70 hover:opacity-100 shrink-0 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+
+                          <p className={`text-[10px] ${theme.textMuted} leading-relaxed`}>
+                            Powered by{' '}
+                            <a
+                              href="https://huggingface.co/onnx-community/KittenTTS-Micro-v0.8-ONNX"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-emerald-400 transition-colors"
+                            >
+                              KittenTTS (KittenML / onnx-community)
+                            </a>{' '}
+                            · Apache-2.0
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Kokoro-82M Local Neural Panel (English Only) */}
+                      {currentEnglishEngine === 'kokoro' && (
+                        <div className={`p-3 rounded-xl border ${theme.borderClass} ${theme.inputBg} space-y-3`}>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className={`font-semibold ${theme.textPrimary}`}>
+                                Kokoro-82M English Voice
+                              </span>
+                              <span className={`text-[10px] font-mono ${theme.textMuted}`}>
+                                24 kHz ONNX q8 · EN only
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {KOKORO_VOICE_CATALOG.map((v) => {
+                                const isSelected = currentKokoroVoice === v.id;
+                                return (
+                                  <button
+                                    key={v.id}
+                                    type="button"
+                                    onClick={() => handleSelectKokoroVoice(v.id)}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'border-blue-500 bg-blue-500/10 text-blue-400'
+                                        : `${theme.borderClass} ${theme.accentSurface} ${theme.textMuted} hover:border-slate-500/40`
+                                    }`}
+                                  >
+                                    <div className={`text-xs font-semibold flex items-center justify-between gap-1 ${isSelected ? 'text-blue-400' : theme.textPrimary}`}>
+                                      <span className="truncate">{v.label}</span>
+                                      <span className="text-[10px] font-mono opacity-80 shrink-0">{v.accent}</span>
+                                    </div>
+                                    <div className={`text-[10px] ${theme.textMuted} truncate`}>
+                                      {v.gender} · {v.id}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
+                            <span className={`font-semibold ${theme.textPrimary} flex items-center gap-1.5`}>
+                              <Layers className="w-3.5 h-3.5 text-blue-400" />
+                              Kokoro-82M Model Cache
+                            </span>
+
+                            {kokoroCache.status === 'downloading' ? (
+                              <span className="flex items-center gap-1 text-[11px] font-mono tabular-nums font-medium text-amber-500">
+                                <Activity className="w-3 h-3 animate-spin" />
+                                {kokoroCache.loadedBytes && kokoroCache.totalBytes
+                                  ? `${(kokoroCache.loadedBytes / (1024 * 1024)).toFixed(1)} / ${(kokoroCache.totalBytes / (1024 * 1024)).toFixed(1)} MB (${kokoroCache.downloadProgress}%)`
+                                  : `${kokoroCache.downloadProgress}%`}
+                              </span>
+                            ) : kokoroCache.isOfflineReady ? (
+                              <span className="text-[11px] font-medium text-emerald-500">
+                                Cached offline{kokoroCache.sizeBytes > 0 ? ` (${(kokoroCache.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : ''}
+                              </span>
+                            ) : (
+                              <span className={`text-[11px] ${theme.textMuted}`}>
+                                One-time download (~92 MB q8 ONNX)
+                              </span>
+                            )}
+                          </div>
+
+                          {kokoroCache.status === 'downloading' && (
+                            <div className="space-y-1">
+                              <div className={`w-full ${theme.sliderTrack} h-1.5 rounded-full overflow-hidden`}>
+                                <div
+                                  className="bg-blue-500 h-full transition-all duration-300"
+                                  style={{ width: `${kokoroCache.downloadProgress}%` }}
+                                />
+                              </div>
+                              {kokoroCache.statusDetail && (
+                                <div className={`text-[10px] font-mono ${theme.textMuted}`}>{kokoroCache.statusDetail}</div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {!kokoroCache.isOfflineReady && (
+                                <button
+                                  id="download-kokoro-btn"
+                                  type="button"
+                                  onClick={handleDownloadKokoro}
+                                  disabled={kokoroCache.status === 'downloading'}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>
+                                    {kokoroCache.status === 'downloading'
+                                      ? `Downloading (${kokoroCache.downloadProgress}%)...`
+                                      : 'Download Kokoro-82M (~92 MB)'}
+                                  </span>
+                                </button>
+                              )}
+
+                              {kokoroCache.isOfflineReady && (
+                                <button
+                                  id="clear-kokoro-cache-btn"
+                                  type="button"
+                                  onClick={handleClearKokoroCache}
+                                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border ${theme.borderClass} text-xs ${theme.textMuted} hover:text-red-500 transition-colors cursor-pointer`}
+                                  title="Clear cached Kokoro-82M model weights from browser storage"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Clear cached models</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <button
+                              id="test-kokoro-btn"
+                              type="button"
+                              onClick={handleTestKokoroTts}
+                              disabled={isKokoroPreviewPlaying}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>{isKokoroPreviewPlaying ? 'Speaking...' : 'Test Kokoro Voice'}</span>
+                            </button>
+                          </div>
+
+                          {englishTtsNotice && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[11px] flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{englishTtsNotice}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEnglishTtsNotice(null);
+                                  farsiOfflineTts.clearStatusNotice();
+                                }}
+                                aria-label="Dismiss English TTS notice"
+                                className="opacity-70 hover:opacity-100 shrink-0 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+
+                          <p className={`text-[10px] ${theme.textMuted} leading-relaxed`}>
+                            Powered by{' '}
+                            <a
+                              href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-blue-400 transition-colors"
+                            >
+                              Kokoro-82M (hexgrad / onnx-community)
+                            </a>{' '}
+                            · Apache 2.0
+                          </p>
+                        </div>
+                      )}
+
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
                           <label
@@ -1447,23 +2142,82 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           const otherVoices = availableVoices.filter(
                             (v) =>
                               !v.isCustom &&
+                              !v.isKokoro &&
+                              !v.isKitten &&
                               v.voiceURI !== 'custom-endpoint' &&
                               v.voiceURI !== 'farsi-custom' &&
                               v.voiceURI !== 'english-custom' &&
                               !v.isFarsi &&
                               !v.lang.startsWith('fa') &&
-                              !v.voiceURI.startsWith('farsi-')
+                              !v.voiceURI.startsWith('farsi-') &&
+                              !v.voiceURI.startsWith('kokoro-') &&
+                              !v.voiceURI.startsWith('kitten-')
                           );
 
                           return (
                             <select
                               id="speech-voice-select-english"
                               value={settings.speechVoiceURI || ''}
-                              onChange={(e) => onUpdateSettings({ speechVoiceURI: e.target.value })}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val.startsWith('kitten-')) {
+                                  const suffix = val.slice('kitten-'.length);
+                                  const voiceId = isKittenVoice(suffix) ? suffix : currentKittenVoice;
+                                  farsiOfflineTts.setKittenVoice(voiceId);
+                                  onUpdateSettings({
+                                    englishTtsEngine: 'kitten',
+                                    kittenVoice: voiceId,
+                                    kittenModelSize: currentKittenModelSize,
+                                    speechVoiceURI: val,
+                                  });
+                                } else if (val.startsWith('kokoro-')) {
+                                  if (currentEnglishEngine === 'kitten') {
+                                    void farsiOfflineTts.releaseKittenSession();
+                                  }
+                                  const suffix = val.slice('kokoro-'.length);
+                                  const voiceId = isKokoroVoice(suffix) ? suffix : currentKokoroVoice;
+                                  farsiOfflineTts.setKokoroVoice(voiceId);
+                                  onUpdateSettings({
+                                    englishTtsEngine: 'kokoro',
+                                    kokoroVoice: voiceId,
+                                    speechVoiceURI: val,
+                                  });
+                                } else if (val === 'english-custom' || val === 'custom-endpoint') {
+                                  if (currentEnglishEngine === 'kitten') {
+                                    void farsiOfflineTts.releaseKittenSession();
+                                  }
+                                  onUpdateSettings({
+                                    englishTtsEngine: 'custom',
+                                    speechVoiceURI: val,
+                                  });
+                                } else {
+                                  if (currentEnglishEngine === 'kitten') {
+                                    void farsiOfflineTts.releaseKittenSession();
+                                  }
+                                  onUpdateSettings({
+                                    englishTtsEngine: 'system',
+                                    speechVoiceURI: val,
+                                  });
+                                }
+                              }}
                               aria-label="Select English Voice"
                               className={`w-full p-2.5 rounded-xl border text-xs font-medium ${theme.borderClass} ${theme.inputBg} ${theme.textPrimary} focus:outline-none focus:border-blue-500 transition-colors cursor-pointer`}
                             >
                               <option value="">Default System Voice (Auto-detect)</option>
+                              <optgroup label="KittenTTS v0.8 Local Neural (ONNX · 24 kHz)">
+                                {KITTEN_VOICE_CATALOG.map((v) => (
+                                  <option key={`kitten-${v.id}`} value={`kitten-${v.id}`}>
+                                    KittenTTS — {v.id} ({v.gender})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="Kokoro-82M Local Neural (ONNX q8 · 24 kHz)">
+                                {KOKORO_VOICE_CATALOG.map((v) => (
+                                  <option key={`kokoro-${v.id}`} value={`kokoro-${v.id}`}>
+                                    Kokoro-82M — {v.label} ({v.accent}, {v.gender})
+                                  </option>
+                                ))}
+                              </optgroup>
                               <optgroup label="English Custom Endpoint (BYO Model)">
                                 <option value="english-custom">
                                   English Custom Endpoint (/v1/audio/speech)
@@ -2382,7 +3136,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
         </div>
 
-        {/* About / CC BY 4.0 Attribution & Sticky Footer */}
+        {/* About / Attribution & Sticky Footer */}
         <div className={`border-t ${theme.borderClass} ${theme.accentSurface} shrink-0`}>
           <div className={`px-6 pt-2.5 pb-1 text-[10px] ${theme.textMuted} flex items-center justify-between gap-2 flex-wrap`}>
             <span>
@@ -2395,7 +3149,25 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               >
                 tiny-ava (Mehdi Allahyari / OncillaAI)
               </a>{' '}
-              (CC BY 4.0)
+              (CC BY 4.0) ·{' '}
+              <a
+                href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-blue-400 transition-colors"
+              >
+                Kokoro-82M (hexgrad / onnx-community)
+              </a>{' '}
+              (Apache 2.0) ·{' '}
+              <a
+                href="https://huggingface.co/onnx-community/KittenTTS-Micro-v0.8-ONNX"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-emerald-400 transition-colors"
+              >
+                KittenTTS (KittenML)
+              </a>{' '}
+              (Apache-2.0)
             </span>
           </div>
           <div className="flex items-center justify-between px-6 py-3">

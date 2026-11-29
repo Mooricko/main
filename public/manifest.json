@@ -24,6 +24,7 @@
       "resources": [
         "icons/*",
         "wasm/*",
+        "wasm/transformers/*",
         "content.css",
         "offscreen.html",
         "offscreen.js",

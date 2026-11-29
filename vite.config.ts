@@ -34,7 +34,17 @@ export default defineConfig(() => {
                 return fs.createReadStream(publicPath).pipe(res);
               }
 
-              // 2. Check onnxruntime-web dist
+              // 2. Check @huggingface/transformers dist (for wasm/transformers/* JSEP binaries)
+              if (cleanPath.startsWith('wasm/transformers/')) {
+                const hfWasmPath = path.resolve(__dirname, 'node_modules/@huggingface/transformers/dist', wasmFileName);
+                if (fs.existsSync(hfWasmPath)) {
+                  res.setHeader('Content-Type', 'application/wasm');
+                  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                  return fs.createReadStream(hfWasmPath).pipe(res);
+                }
+              }
+
+              // 3. Check onnxruntime-web dist
               const ortWasmPath = path.resolve(__dirname, 'node_modules/onnxruntime-web/dist', wasmFileName);
               if (fs.existsSync(ortWasmPath)) {
                 res.setHeader('Content-Type', 'application/wasm');
@@ -42,7 +52,7 @@ export default defineConfig(() => {
                 return fs.createReadStream(ortWasmPath).pipe(res);
               }
 
-              // 3. Check espeak-phonemizer wasm
+              // 4. Check espeak-phonemizer wasm
               const espeakWasmPath = path.resolve(__dirname, 'node_modules/espeak-phonemizer/dist/wasm', wasmFileName);
               if (fs.existsSync(espeakWasmPath)) {
                 res.setHeader('Content-Type', 'application/wasm');
@@ -50,7 +60,7 @@ export default defineConfig(() => {
                 return fs.createReadStream(espeakWasmPath).pipe(res);
               }
 
-              // 4. Check espeak-ng dist wasm
+              // 5. Check espeak-ng dist wasm
               const espeakNgWasmPath = path.resolve(__dirname, 'node_modules/espeak-ng/dist', wasmFileName);
               if (fs.existsSync(espeakNgWasmPath)) {
                 res.setHeader('Content-Type', 'application/wasm');
@@ -63,16 +73,29 @@ export default defineConfig(() => {
               res.setHeader('Content-Type', 'text/plain');
               return res.end('WASM file not found');
             }
-            if (req.url && /^\/?wasm\/ort-wasm-.*\.mjs(\?.*)?$/.test(req.url)) {
+            if (req.url && /^\/?wasm\/(transformers\/)?ort-wasm-.*\.mjs(\?.*)?$/.test(req.url)) {
               const cleanPath = req.url.split('?')[0].replace(/^\//, '');
               const mjsFileName = path.basename(cleanPath);
               const publicMjs = path.resolve(__dirname, 'public', cleanPath);
+              const hfMjs = path.resolve(__dirname, 'node_modules/@huggingface/transformers/dist', mjsFileName);
               const ortMjs = path.resolve(__dirname, 'node_modules/onnxruntime-web/dist', mjsFileName);
-              const target = fs.existsSync(publicMjs) ? publicMjs : ortMjs;
+              const target = fs.existsSync(publicMjs)
+                ? publicMjs
+                : cleanPath.startsWith('wasm/transformers/') && fs.existsSync(hfMjs)
+                  ? hfMjs
+                  : ortMjs;
               if (fs.existsSync(target) && fs.statSync(target).isFile()) {
                 res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
                 res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
                 return fs.createReadStream(target).pipe(res);
+              }
+            }
+            if (req.url && req.url.split('?')[0].endsWith('/adhd-reader-chrome-extension-v3.zip')) {
+              const distZip = path.resolve(__dirname, 'dist/adhd-reader-chrome-extension-v3.zip');
+              if (fs.existsSync(distZip) && fs.statSync(distZip).isFile()) {
+                res.setHeader('Content-Type', 'application/zip');
+                res.setHeader('Cache-Control', 'no-store');
+                return fs.createReadStream(distZip).pipe(res);
               }
             }
             next();
@@ -117,6 +140,7 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
         'react': path.resolve(__dirname, 'node_modules/react'),
         'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
+        'kokoro-js': path.resolve(__dirname, 'node_modules/kokoro-js/dist/kokoro.web.js'),
       },
       dedupe: ['react', 'react-dom', 'react-dom/client'],
     },
@@ -138,7 +162,7 @@ export default defineConfig(() => {
         'pdfjs-dist',
         'pdfjs-dist/legacy/build/pdf.mjs',
       ],
-      exclude: ['onnxruntime-web', 'onnxruntime-web/wasm', 'espeak-ng'],
+      exclude: ['onnxruntime-web', 'onnxruntime-web/wasm', 'espeak-ng', 'kokoro-js', '@huggingface/transformers'],
     },
     build: {
       outDir: 'dist',

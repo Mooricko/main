@@ -27,7 +27,25 @@ import { THEME_CONFIGS, HIGHLIGHT_COLORS } from '../utils/themeStyles';
 import { downloadExtensionPackage } from '../utils/extensionPacker';
 import { isChromeExtensionEnvironment, captureActiveTabText } from '../utils/extensionBridge';
 import { farsiOfflineTts, SAMPLE_FARSI_TEXT } from '../services/tts/farsiOfflineTTS';
-import { PiperCacheInfo, TinyAvaCacheInfo, TinyAvaVoiceId, FarsiTtsEngineType } from '../services/tts/types';
+import {
+  PiperCacheInfo,
+  TinyAvaCacheInfo,
+  KokoroCacheInfo,
+  KittenCacheInfo,
+  TinyAvaVoiceId,
+  KokoroVoiceId,
+  KittenVoiceId,
+  KittenModelSize,
+  FarsiTtsEngineType,
+} from '../services/tts/types';
+import { KOKORO_VOICE_CATALOG, KOKORO_MODEL_ID } from '../services/tts/kokoroEngine';
+import {
+  KITTEN_VOICE_CATALOG,
+  KITTEN_MODEL_CATALOG,
+  KITTEN_MODEL_LIST,
+  DEFAULT_KITTEN_MODEL_SIZE,
+  DEFAULT_KITTEN_VOICE,
+} from '../services/tts/kittenEngine';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 const KEYBOARD_SHORTCUTS = [
@@ -61,6 +79,7 @@ interface ExtensionHubModalProps {
   onClose: () => void;
   onApplyCapturedText: (text: string, title?: string) => void;
   settings: ReaderSettings;
+  onUpdateSettings?: (updates: Partial<ReaderSettings>) => void;
   initialTab?: 'shortcuts' | 'simulator' | 'install' | 'files' | 'farsiTts';
 }
 
@@ -69,6 +88,7 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
   onClose,
   onApplyCapturedText,
   settings,
+  onUpdateSettings,
   initialTab = 'shortcuts',
 }) => {
   const [activeTab, setActiveTab] = useState<'shortcuts' | 'simulator' | 'install' | 'files' | 'farsiTts'>(initialTab);
@@ -79,9 +99,12 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
     'manifest' | 'background' | 'offscreenHtml' | 'offscreenJs' | 'ttsBundle' | 'contentJs' | 'contentCss'
   >('contentJs');
 
-  // Offline Farsi TTS Testing State
+  // Offline Farsi TTS, Kokoro-82M & KittenTTS v0.8 English TTS Testing State
   const [activeEngine, setActiveEngine] = useState<FarsiTtsEngineType>('espeak');
   const [tinyAvaVoice, setTinyAvaVoice] = useState<TinyAvaVoiceId>('parisa');
+  const [kokoroVoice, setKokoroVoice] = useState<KokoroVoiceId>('af_heart');
+  const [kittenVoice, setKittenVoice] = useState<KittenVoiceId>(DEFAULT_KITTEN_VOICE);
+  const [kittenModelSize, setKittenModelSize] = useState<KittenModelSize>(DEFAULT_KITTEN_MODEL_SIZE);
   const [piperCache, setPiperCache] = useState<PiperCacheInfo>({
     status: 'not_cached',
     modelName: 'fa_IR-amir-medium',
@@ -96,17 +119,46 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
     downloadProgress: 0,
     isOfflineReady: false
   });
+  const [kokoroCache, setKokoroCache] = useState<KokoroCacheInfo>({
+    status: 'not_cached',
+    modelName: KOKORO_MODEL_ID,
+    dtype: 'q8',
+    sizeBytes: 0,
+    downloadProgress: 0,
+    isOfflineReady: false
+  });
+  const [kittenCache, setKittenCache] = useState<KittenCacheInfo>({
+    status: 'not_cached',
+    modelSize: DEFAULT_KITTEN_MODEL_SIZE,
+    modelName: KITTEN_MODEL_CATALOG[DEFAULT_KITTEN_MODEL_SIZE].repoId,
+    quantization: KITTEN_MODEL_CATALOG[DEFAULT_KITTEN_MODEL_SIZE].quantization,
+    activeDevice: 'wasm',
+    sizeBytes: 0,
+    downloadProgress: 0,
+    cachedModels: [],
+    isOfflineReady: false,
+  });
   const [isFarsiTesting, setIsFarsiTesting] = useState(false);
+  const [isKokoroTesting, setIsKokoroTesting] = useState(false);
+  const [isKittenTesting, setIsKittenTesting] = useState(false);
   const [farsiFeedback, setFarsiFeedback] = useState<string | null>(null);
+  const [kokoroFeedback, setKokoroFeedback] = useState<string | null>(null);
+  const [kittenFeedback, setKittenFeedback] = useState<string | null>(null);
   const [ttsSpeed, setTtsSpeed] = useState(1.0);
   const [ttsPitch, setTtsPitch] = useState(1.0);
 
   useEffect(() => {
     setActiveEngine(farsiOfflineTts.getActiveEngine());
     setTinyAvaVoice(farsiOfflineTts.getTinyAvaVoice());
+    setKokoroVoice(farsiOfflineTts.getKokoroVoice());
+    setKittenVoice(farsiOfflineTts.getKittenVoice());
+    setKittenModelSize(farsiOfflineTts.getKittenModelSize());
     const unsubManager = farsiOfflineTts.subscribe(() => {
       setActiveEngine(farsiOfflineTts.getActiveEngine());
       setTinyAvaVoice(farsiOfflineTts.getTinyAvaVoice());
+      setKokoroVoice(farsiOfflineTts.getKokoroVoice());
+      setKittenVoice(farsiOfflineTts.getKittenVoice());
+      setKittenModelSize(farsiOfflineTts.getKittenModelSize());
     });
     const unsubPiper = farsiOfflineTts.subscribePiperCache((info) => {
       setPiperCache(info);
@@ -114,8 +166,19 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
     const unsubTinyAva = farsiOfflineTts.subscribeTinyAvaCache((info) => {
       setTinyAvaCache(info);
     });
+    const unsubKokoro = farsiOfflineTts.subscribeKokoroCache((info) => {
+      setKokoroCache(info);
+    });
+    const unsubKitten = farsiOfflineTts.subscribeKittenCache((info) => {
+      setKittenCache(info);
+    });
     const unsubNotice = farsiOfflineTts.subscribeStatusNotice((notice) => {
-      if (notice?.message) {
+      if (!notice?.message) return;
+      if (notice.requestedEngine === 'kitten') {
+        setKittenFeedback(notice.message);
+      } else if (notice.requestedEngine === 'kokoro') {
+        setKokoroFeedback(notice.message);
+      } else {
         setFarsiFeedback(notice.message);
       }
     });
@@ -123,6 +186,8 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
       unsubManager();
       unsubPiper();
       unsubTinyAva();
+      unsubKokoro();
+      unsubKitten();
       unsubNotice();
     };
   }, []);
@@ -731,9 +796,10 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
       │  (اطمینان از وجود سند برون‌صفحه: chrome.offscreen.createDocument)
       ▼
 [ Offscreen Document (offscreen.html + offscreen.js) ]
-      ├─► موتور ۱: eSpeak NG WASM (سبک، رباتیک، بارگذاری آنی < 5MB)
-      ├─► موتور ۲: ONNX Runtime Web + Piper fa_IR (عصبی، طبیعی، کش IndexedDB)
-      └─► موتور ۳: ONNX Runtime Web + tiny-ava v2 (پریسا / مانا / مایا دوزبانه 24kHz)
+      ├─► Farsi Engine 1: eSpeak NG WASM (سبک، رباتیک، بارگذاری آنی < 5MB)
+      ├─► Farsi Engine 2: ONNX Runtime Web + Piper fa_IR (عصبی، طبیعی، کش IndexedDB)
+      ├─► Farsi Engine 3: ONNX Runtime Web + tiny-ava v2 (پریسا / مانا / مایا 24kHz)
+      └─► English Engines: KittenTTS v0.8 ONNX (wasm/, 24kHz · Nano/Micro/Mini) & Kokoro-82M q8 (EN only)
       │
       ▼
 [ Audio Player (HTML5 AudioContext / Audio Element در سند برون‌صفحه) ]`}
@@ -1142,6 +1208,503 @@ export const ExtensionHubModal: React.FC<ExtensionHubModalProps> = ({
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Kokoro-82M Local English Neural TTS Console */}
+              <div className="p-4 rounded-xl border border-blue-500/25 bg-blue-500/5 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-blue-400" />
+                    <span className="text-sm font-bold text-white">Kokoro-82M (English Local Neural · q8 ONNX)</span>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                    English Only · 24 kHz · ~92 MB
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Runs locally in WebAssembly using isolated <code className="font-mono text-blue-300">wasm/transformers/</code> JSEP binaries. Strictly routed for English text only—Farsi always stays on tiny-ava, Piper, or eSpeak.
+                </p>
+
+                {onUpdateSettings && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateSettings({
+                          englishTtsEngine: 'system',
+                          speechVoiceURI: settings.speechVoiceURI?.startsWith('kokoro-') ? '' : settings.speechVoiceURI,
+                        });
+                        setKokoroFeedback(null);
+                      }}
+                      className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                        (settings.englishTtsEngine || 'system') === 'system'
+                          ? 'border-blue-500 bg-blue-500/20 text-white'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center justify-between">
+                        <span>System Voice</span>
+                        {(settings.englishTtsEngine || 'system') === 'system' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">Built-in browser English TTS</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        farsiOfflineTts.setKokoroVoice(kokoroVoice);
+                        onUpdateSettings({
+                          englishTtsEngine: 'kokoro',
+                          kokoroVoice,
+                          speechVoiceURI: `kokoro-${kokoroVoice}`,
+                        });
+                        if (!kokoroCache.isOfflineReady) {
+                          setKokoroFeedback('Kokoro-82M selected (~92 MB one-time download). Falls back to System Voice if offline.');
+                        }
+                      }}
+                      className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                        settings.englishTtsEngine === 'kokoro'
+                          ? 'border-blue-500 bg-blue-500/20 text-white'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center justify-between">
+                        <span>Kokoro-82M (Local q8)</span>
+                        {settings.englishTtsEngine === 'kokoro' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">24 kHz ONNX neural (English)</div>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {KOKORO_VOICE_CATALOG.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setKokoroVoice(v.id);
+                        farsiOfflineTts.setKokoroVoice(v.id);
+                        if (onUpdateSettings) {
+                          onUpdateSettings({
+                            englishTtsEngine: 'kokoro',
+                            kokoroVoice: v.id,
+                            speechVoiceURI: `kokoro-${v.id}`,
+                          });
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        kokoroVoice === v.id
+                          ? 'border-blue-500 bg-blue-500/20 text-blue-200'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {v.label} ({v.accent})
+                    </button>
+                  ))}
+                </div>
+
+                {kokoroCache.status === 'downloading' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-amber-400">
+                      <span className="flex items-center gap-1">
+                        <Activity className="w-3 h-3 animate-spin" />
+                        {kokoroCache.statusDetail || 'Downloading Kokoro-82M (q8)...'}
+                      </span>
+                      <span>{kokoroCache.downloadProgress}%</span>
+                    </div>
+                    <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-blue-500 h-full transition-all duration-300"
+                        style={{ width: `${kokoroCache.downloadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!kokoroCache.isOfflineReady ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setKokoroFeedback('Downloading Kokoro-82M (q8 ONNX, ~92 MB)...');
+                          const ok = await farsiOfflineTts.downloadKokoroModel();
+                          setKokoroFeedback(
+                            ok
+                              ? 'Kokoro-82M (q8) cached and ready 100% offline for English.'
+                              : 'Kokoro-82M download failed. System Voice fallback remains active.'
+                          );
+                        }}
+                        disabled={kokoroCache.status === 'downloading'}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {kokoroCache.status === 'downloading'
+                            ? `Downloading (${kokoroCache.downloadProgress}%)`
+                            : 'Download Kokoro-82M (~92 MB)'}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await farsiOfflineTts.clearKokoroCache();
+                          setKokoroFeedback('Cached Kokoro-82M models cleared.');
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-red-400 text-xs transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear cached models</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setIsKokoroTesting(true);
+                        try {
+                          await farsiOfflineTts.preview(
+                            'kokoro',
+                            ttsSpeed,
+                            ttsPitch,
+                            1.0,
+                            (reason) => {
+                              setKokoroFeedback(reason);
+                            },
+                            undefined,
+                            kokoroVoice
+                          );
+                        } catch (err: any) {
+                          setKokoroFeedback(err?.message || 'Kokoro-82M playback failed');
+                        } finally {
+                          setTimeout(() => setIsKokoroTesting(false), 2800);
+                        }
+                      }}
+                      disabled={isKokoroTesting}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>{isKokoroTesting ? 'Speaking...' : 'Test English Voice'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    Powered by{' '}
+                    <a
+                      href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline text-slate-300 hover:text-blue-400 transition-colors"
+                    >
+                      Kokoro-82M (hexgrad / onnx-community)
+                    </a>{' '}
+                    · Apache 2.0
+                  </p>
+                </div>
+
+                {kokoroFeedback && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-200 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-blue-400 shrink-0" />
+                      <span>{kokoroFeedback}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKokoroFeedback(null);
+                        farsiOfflineTts.clearStatusNotice();
+                      }}
+                      aria-label="Dismiss Kokoro notice"
+                      className="text-blue-300/70 hover:text-blue-100 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* KittenTTS v0.8 Local English Neural TTS Console */}
+              <div className="p-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-400" />
+                    <span className="text-sm font-bold text-white">KittenTTS v0.8 (English Local Neural · ONNX)</span>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    English Only · 24 kHz · {KITTEN_MODEL_CATALOG[kittenModelSize].sizeLabel}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Reuses local <code className="font-mono text-emerald-300">wasm/</code> ONNX Runtime Web and eSpeak-NG G2P with zero extra runtimes. Forces WASM for int8 variants (<code className="font-mono text-emerald-300">Nano-int8</code>, <code className="font-mono text-emerald-300">Micro</code>, <code className="font-mono text-emerald-300">Mini</code>) and supports optional WebGPU with automatic WASM fallback on FP32 Nano. Farsi always stays on Farsi engines.
+                </p>
+
+                {onUpdateSettings && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (settings.englishTtsEngine === 'kitten') {
+                          void farsiOfflineTts.releaseKittenSession();
+                        }
+                        onUpdateSettings({
+                          englishTtsEngine: 'system',
+                          speechVoiceURI: settings.speechVoiceURI?.startsWith('kitten-') ? '' : settings.speechVoiceURI,
+                        });
+                        setKittenFeedback(null);
+                      }}
+                      className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                        (settings.englishTtsEngine || 'system') === 'system'
+                          ? 'border-emerald-500 bg-emerald-500/20 text-white'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center justify-between">
+                        <span>System Voice</span>
+                        {(settings.englishTtsEngine || 'system') === 'system' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">Built-in browser English TTS</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        farsiOfflineTts.setKittenVoice(kittenVoice);
+                        farsiOfflineTts.setKittenModelSize(kittenModelSize);
+                        onUpdateSettings({
+                          englishTtsEngine: 'kitten',
+                          kittenVoice,
+                          kittenModelSize,
+                          speechVoiceURI: `kitten-${kittenVoice}`,
+                        });
+                        const spec = KITTEN_MODEL_CATALOG[kittenModelSize];
+                        if (!kittenCache.isOfflineReady || kittenCache.modelSize !== kittenModelSize) {
+                          setKittenFeedback(`KittenTTS ${spec.shortLabel} (${spec.sizeLabel}) selected. Falls back to System Voice if offline.`);
+                        }
+                      }}
+                      className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                        settings.englishTtsEngine === 'kitten'
+                          ? 'border-emerald-500 bg-emerald-500/20 text-white'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center justify-between">
+                        <span>KittenTTS v0.8 (Local)</span>
+                        {settings.englishTtsEngine === 'kitten' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">24 kHz ONNX neural (English)</div>
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {KITTEN_MODEL_LIST.map((m) => {
+                    const isSelected = kittenModelSize === m.id;
+                    const isCached = (kittenCache.cachedModels || []).includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setKittenModelSize(m.id);
+                          farsiOfflineTts.setKittenModelSize(m.id);
+                          if (onUpdateSettings) {
+                            onUpdateSettings({
+                              englishTtsEngine: 'kitten',
+                              kittenModelSize: m.id,
+                              kittenVoice,
+                              speechVoiceURI: `kitten-${kittenVoice}`,
+                            });
+                          }
+                        }}
+                        className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-emerald-500 bg-emerald-500/20 text-emerald-100'
+                            : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <div className="font-semibold flex items-center justify-between gap-1">
+                          <span className="truncate">{m.shortLabel}</span>
+                          {isCached && <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          {m.sizeLabel} · {m.quantization}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {KITTEN_VOICE_CATALOG.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setKittenVoice(v.id);
+                        farsiOfflineTts.setKittenVoice(v.id);
+                        if (onUpdateSettings) {
+                          onUpdateSettings({
+                            englishTtsEngine: 'kitten',
+                            kittenVoice: v.id,
+                            kittenModelSize,
+                            speechVoiceURI: `kitten-${v.id}`,
+                          });
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        kittenVoice === v.id
+                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
+                          : 'border-slate-700 bg-black/30 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {v.id} ({v.gender})
+                    </button>
+                  ))}
+                </div>
+
+                {kittenCache.status === 'downloading' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-amber-400">
+                      <span className="flex items-center gap-1">
+                        <Activity className="w-3 h-3 animate-spin" />
+                        {kittenCache.statusDetail || `Downloading KittenTTS ${KITTEN_MODEL_CATALOG[kittenModelSize].shortLabel}...`}
+                      </span>
+                      <span>{kittenCache.downloadProgress}%</span>
+                    </div>
+                    <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-full transition-all duration-300"
+                        style={{ width: `${kittenCache.downloadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!(kittenCache.isOfflineReady && kittenCache.modelSize === kittenModelSize) ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const spec = KITTEN_MODEL_CATALOG[kittenModelSize];
+                          setKittenFeedback(`Downloading KittenTTS ${spec.shortLabel} (${spec.sizeLabel})...`);
+                          const ok = await farsiOfflineTts.downloadKittenModel(undefined, kittenModelSize);
+                          setKittenFeedback(
+                            ok
+                              ? `KittenTTS ${spec.shortLabel} cached and ready 100% offline for English.`
+                              : 'KittenTTS download failed. System Voice fallback remains active.'
+                          );
+                        }}
+                        disabled={kittenCache.status === 'downloading'}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {kittenCache.status === 'downloading'
+                            ? `Downloading (${kittenCache.downloadProgress}%)`
+                            : `Download ${KITTEN_MODEL_CATALOG[kittenModelSize].shortLabel} (${KITTEN_MODEL_CATALOG[kittenModelSize].sizeLabel})`}
+                        </span>
+                      </button>
+                    ) : null}
+
+                    {(kittenCache.isOfflineReady || (kittenCache.cachedModels?.length || 0) > 0) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await farsiOfflineTts.clearKittenCache();
+                          setKittenFeedback('Cached KittenTTS models cleared.');
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-red-400 text-xs transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear cached models</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setIsKittenTesting(true);
+                        try {
+                          await farsiOfflineTts.preview(
+                            'kitten',
+                            ttsSpeed,
+                            ttsPitch,
+                            1.0,
+                            (reason) => {
+                              setKittenFeedback(reason);
+                            },
+                            undefined,
+                            kittenVoice,
+                            kittenModelSize
+                          );
+                        } catch (err: any) {
+                          setKittenFeedback(err?.message || 'KittenTTS playback failed');
+                        } finally {
+                          setTimeout(() => setIsKittenTesting(false), 2800);
+                        }
+                      }}
+                      disabled={isKittenTesting}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>{isKittenTesting ? 'Speaking...' : 'Test English Voice'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    Powered by{' '}
+                    <a
+                      href="https://huggingface.co/onnx-community/KittenTTS-Micro-v0.8-ONNX"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline text-slate-300 hover:text-emerald-400 transition-colors"
+                    >
+                      KittenTTS (KittenML / onnx-community)
+                    </a>{' '}
+                    · Apache-2.0
+                  </p>
+                </div>
+
+                {kittenFeedback && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>{kittenFeedback}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKittenFeedback(null);
+                        farsiOfflineTts.clearStatusNotice();
+                      }}
+                      aria-label="Dismiss KittenTTS notice"
+                      className="text-emerald-300/70 hover:text-emerald-100 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

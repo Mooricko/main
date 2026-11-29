@@ -27,6 +27,7 @@ import {
   TtsEngine,
   TinyAvaVoiceId,
   PiperErrorCategory,
+  isTinyAvaVoice,
 } from './types';
 import { getOrt } from './ortLoader';
 import { tinyAvaModelStore } from './tinyAvaModelStore';
@@ -509,12 +510,19 @@ export class TinyAvaEngine implements TtsEngine {
   /**
    * Synthesizes a single sentence into a peak-normalized 24 kHz mono `Float32Array`.
    */
+  private resolveTinyAvaVoice(voice?: string): TinyAvaVoiceId {
+    if (isTinyAvaVoice(voice)) {
+      return voice;
+    }
+    return this.defaultVoice || 'parisa';
+  }
+
   public async synthesizeSentenceWave(
     sentence: string,
     options: FarsiTtsOptions = {},
     synthGenOverride?: number
   ): Promise<Float32Array | null> {
-    const voiceChoice: TinyAvaVoiceId = options.voice || this.defaultVoice || 'parisa';
+    const voiceChoice: TinyAvaVoiceId = this.resolveTinyAvaVoice(options.voice);
     const isReady = await this.init({
       voice: voiceChoice,
       onDownloadProgress: options.onDownloadProgress
@@ -593,7 +601,7 @@ export class TinyAvaEngine implements TtsEngine {
     text: string,
     options: FarsiTtsOptions = {}
   ): AsyncGenerator<TinyAvaUtteranceChunk, void, unknown> {
-    const voiceChoice: TinyAvaVoiceId = options.voice || this.defaultVoice || 'parisa';
+    const voiceChoice: TinyAvaVoiceId = this.resolveTinyAvaVoice(options.voice);
     const synthGen = ++this.activeSynthGeneration;
     this.activeAbortController = new AbortController();
 
@@ -639,7 +647,7 @@ export class TinyAvaEngine implements TtsEngine {
     text: string,
     options: FarsiTtsOptions = {}
   ): Promise<TinyAvaDirectResult> {
-    const voiceChoice: TinyAvaVoiceId = options.voice || this.defaultVoice || 'parisa';
+    const voiceChoice: TinyAvaVoiceId = this.resolveTinyAvaVoice(options.voice);
     const synthGen = ++this.activeSynthGeneration;
     this.activeAbortController = new AbortController();
 

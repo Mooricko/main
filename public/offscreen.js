@@ -36,17 +36,29 @@
 
   // Load saved engine and voice preference from storage
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-    chrome.storage.local.get(['farsiTtsEngine', 'tinyAvaVoice'], (res) => {
-      if (isValidEngine(res?.farsiTtsEngine)) {
-        activeEngineType = res.farsiTtsEngine;
-        if (window.farsiOfflineTts) {
-          window.farsiOfflineTts.setEngine(activeEngineType);
+    chrome.storage.local.get(
+      ['farsiTtsEngine', 'tinyAvaVoice', 'kokoroVoice', 'kittenVoice', 'kittenModelSize'],
+      (res) => {
+        if (isValidEngine(res?.farsiTtsEngine)) {
+          activeEngineType = res.farsiTtsEngine;
+          if (window.farsiOfflineTts) {
+            window.farsiOfflineTts.setEngine(activeEngineType);
+          }
+        }
+        if (res?.tinyAvaVoice && window.farsiOfflineTts && typeof window.farsiOfflineTts.setTinyAvaVoice === 'function') {
+          window.farsiOfflineTts.setTinyAvaVoice(res.tinyAvaVoice);
+        }
+        if (res?.kokoroVoice && window.farsiOfflineTts && typeof window.farsiOfflineTts.setKokoroVoice === 'function') {
+          window.farsiOfflineTts.setKokoroVoice(res.kokoroVoice);
+        }
+        if (res?.kittenVoice && window.farsiOfflineTts && typeof window.farsiOfflineTts.setKittenVoice === 'function') {
+          window.farsiOfflineTts.setKittenVoice(res.kittenVoice);
+        }
+        if (res?.kittenModelSize && window.farsiOfflineTts && typeof window.farsiOfflineTts.setKittenModelSize === 'function') {
+          window.farsiOfflineTts.setKittenModelSize(res.kittenModelSize);
         }
       }
-      if (res?.tinyAvaVoice && window.farsiOfflineTts && typeof window.farsiOfflineTts.setTinyAvaVoice === 'function') {
-        window.farsiOfflineTts.setTinyAvaVoice(res.tinyAvaVoice);
-      }
-    });
+    );
   }
 
   function getManager() {
@@ -90,6 +102,15 @@
       } else if (typeof manager.stop === 'function') {
         manager.stop();
       }
+    }
+    if (window.kokoroEngine && typeof window.kokoroEngine.abort === 'function') {
+      try { window.kokoroEngine.abort(); } catch {}
+    }
+    if (window.kittenEngine && typeof window.kittenEngine.abort === 'function') {
+      try { window.kittenEngine.abort(); } catch {}
+    }
+    if (window.tinyAvaEngine && typeof window.tinyAvaEngine.abort === 'function') {
+      try { window.tinyAvaEngine.abort(); } catch {}
     }
 
     if (activeWebAudioSource) {
@@ -211,14 +232,32 @@
           ctts.setConfigOverride(message.customConfig || null);
         }
         const text = message.text || '';
-        const engine = message.engine || activeEngineType;
+        const lang = message.lang;
+        let engine = message.engine || activeEngineType;
         const voice = message.voice;
+        const modelSize = message.modelSize;
         const speed = message.speed ?? 1.0;
         const pitch = message.pitch ?? 1.0;
         const volume = message.volume ?? 1.0;
         const allowFallback = message.allowFallback ?? true;
         const playbackId = message.playbackId || ++currentPlaybackId;
         currentPlaybackId = playbackId;
+
+        // Strict language isolation: never route Farsi / RTL / unsupported languages to Kokoro-82M or KittenTTS.
+        if (
+          engine === 'kokoro' &&
+          typeof window.isKokoroSupportedLanguage === 'function' &&
+          !window.isKokoroSupportedLanguage(lang, text)
+        ) {
+          engine = activeEngineType;
+        }
+        if (
+          engine === 'kitten' &&
+          typeof window.isKittenSupportedLanguage === 'function' &&
+          !window.isKittenSupportedLanguage(lang, text)
+        ) {
+          engine = activeEngineType;
+        }
 
         // 1. Locally cancel previous audio without remote STOP messages
         stopLocalAudioResources();
@@ -235,6 +274,173 @@
           broadcastStatus('ERROR', playbackId, errMsg, undefined, engine);
           sendResponse({ success: false, playbackStarted: false, error: errMsg, playbackId });
           return false;
+        }
+
+        // Fast utterance-level streaming path for Kokoro-82M (English only) via 24 kHz Web Audio API
+        const kokoro = window.kokoroEngine;
+        const canStreamKokoro =
+          engine === 'kokoro' &&
+          kokoro &&
+          typeof kokoro.synthesizeUtterances === 'function' &&
+          Boolean(window.AudioContext || window.webkitAudioContext);
+
+        if (canStreamKokoro) {
+          (async () => {
+            let responded = false;
+            let totalDurationMs = 0;
+            let streamedAny = false;
+            try {
+              for await (const chunk of kokoro.synthesizeUtterances(text, {
+                voice,
+                speed,
+                pitch,
+                volume,
+                lang,
+                playbackId,
+              })) {
+                if (currentPlaybackId !== playbackId) {
+                  return;
+                }
+                streamedAny = true;
+                totalDurationMs += chunk.durationMs;
+
+                if (!responded) {
+                  responded = true;
+                  currentLifecycleState = 'PLAYING';
+                  isCurrentlySpeaking = true;
+                  broadcastStatus('PLAYING', playbackId, undefined, chunk.durationMs, 'kokoro');
+                  sendResponse({
+                    success: true,
+                    playbackStarted: true,
+                    engineUsed: 'kokoro',
+                    durationMs: chunk.durationMs,
+                    playbackId,
+                    fallbackTriggered: false,
+                  });
+                }
+
+                await playFloat32SentenceWebAudio(chunk.pcm, chunk.sampleRate || 24000, volume, playbackId);
+
+                if (currentPlaybackId !== playbackId) {
+                  return;
+                }
+              }
+
+              if (currentPlaybackId !== playbackId) {
+                return;
+              }
+
+              if (streamedAny) {
+                currentLifecycleState = 'IDLE';
+                isCurrentlySpeaking = false;
+                broadcastStatus('ENDED', playbackId, undefined, totalDurationMs, 'kokoro');
+                return;
+              }
+
+              throw new Error('Kokoro-82M synthesis produced no audio');
+            } catch (kokoroErr) {
+              if (currentPlaybackId !== playbackId) return;
+              currentLifecycleState = 'ERROR';
+              isCurrentlySpeaking = false;
+              const errMsg = kokoroErr?.message || 'Kokoro-82M synthesis failed';
+              broadcastStatus('ERROR', playbackId, errMsg, totalDurationMs, 'kokoro');
+              if (!responded) {
+                // Never fall back to Persian eSpeak on English text; return failure so the UI
+                // seamlessly falls back to browser System Web Speech API.
+                sendResponse({
+                  success: false,
+                  playbackStarted: false,
+                  engineUsed: 'kokoro',
+                  error: errMsg,
+                  playbackId,
+                });
+              }
+            }
+          })();
+          return true;
+        }
+
+        // Fast utterance-level streaming path for KittenTTS v0.8 (English only) via 24 kHz Web Audio API
+        const kitten = window.kittenEngine;
+        const canStreamKitten =
+          engine === 'kitten' &&
+          kitten &&
+          typeof kitten.synthesizeUtterances === 'function' &&
+          Boolean(window.AudioContext || window.webkitAudioContext);
+
+        if (canStreamKitten) {
+          (async () => {
+            let responded = false;
+            let totalDurationMs = 0;
+            let streamedAny = false;
+            try {
+              for await (const chunk of kitten.synthesizeUtterances(text, {
+                voice,
+                modelSize,
+                speed,
+                pitch,
+                volume,
+                lang,
+                playbackId,
+              })) {
+                if (currentPlaybackId !== playbackId) {
+                  return;
+                }
+                streamedAny = true;
+                totalDurationMs += chunk.durationMs;
+
+                if (!responded) {
+                  responded = true;
+                  currentLifecycleState = 'PLAYING';
+                  isCurrentlySpeaking = true;
+                  broadcastStatus('PLAYING', playbackId, undefined, chunk.durationMs, 'kitten');
+                  sendResponse({
+                    success: true,
+                    playbackStarted: true,
+                    engineUsed: 'kitten',
+                    durationMs: chunk.durationMs,
+                    playbackId,
+                    fallbackTriggered: false,
+                  });
+                }
+
+                await playFloat32SentenceWebAudio(chunk.pcm, chunk.sampleRate || 24000, volume, playbackId);
+
+                if (currentPlaybackId !== playbackId) {
+                  return;
+                }
+              }
+
+              if (currentPlaybackId !== playbackId) {
+                return;
+              }
+
+              if (streamedAny) {
+                currentLifecycleState = 'IDLE';
+                isCurrentlySpeaking = false;
+                broadcastStatus('ENDED', playbackId, undefined, totalDurationMs, 'kitten');
+                return;
+              }
+
+              throw new Error('KittenTTS synthesis produced no audio');
+            } catch (kittenErr) {
+              if (currentPlaybackId !== playbackId) return;
+              currentLifecycleState = 'ERROR';
+              isCurrentlySpeaking = false;
+              const errMsg = kittenErr?.message || 'KittenTTS synthesis failed';
+              broadcastStatus('ERROR', playbackId, errMsg, totalDurationMs, 'kitten');
+              if (!responded) {
+                sendResponse({
+                  success: false,
+                  playbackStarted: false,
+                  engineUsed: 'kitten',
+                  error: errMsg,
+                  playbackId,
+                });
+              }
+            }
+          })();
+          return true;
         }
 
         // Fast utterance-level streaming path for tiny-ava via 24 kHz Web Audio API
@@ -389,7 +595,7 @@
           return true;
         }
 
-        manager.synthesize(text, { engine, voice, speed, pitch, volume, allowFallback, playbackId })
+        manager.synthesize(text, { engine, voice, modelSize, lang, speed, pitch, volume, allowFallback, playbackId })
           .then(async (res) => {
             // Guard against stale playback if a stop or newer utterance occurred while synthesizing
             if (currentPlaybackId !== playbackId) {
@@ -589,6 +795,68 @@
           .then(() => sendResponse({ success: true }))
           .catch((err) => sendResponse({ success: false, error: err?.message || 'Failed to clear tiny-ava cache' }));
         return true; // async
+      }
+
+      case 'PRECACHE_KOKORO': {
+        const manager = getManager();
+        if (!manager || typeof manager.downloadKokoroModel !== 'function') {
+          sendResponse({ success: false, error: 'TTS manager not ready' });
+          return false;
+        }
+        manager.downloadKokoroModel()
+          .then((ok) => sendResponse({ success: ok, error: ok ? undefined : 'Kokoro-82M model download failed' }))
+          .catch((err) => sendResponse({ success: false, error: err?.message || 'Kokoro-82M model download failed' }));
+        return true; // async
+      }
+
+      case 'CLEAR_KOKORO_CACHE': {
+        const manager = getManager();
+        if (!manager || typeof manager.clearKokoroCache !== 'function') {
+          sendResponse({ success: false, error: 'TTS manager not ready' });
+          return false;
+        }
+        manager.clearKokoroCache()
+          .then(() => sendResponse({ success: true }))
+          .catch((err) => sendResponse({ success: false, error: err?.message || 'Failed to clear Kokoro-82M cache' }));
+        return true; // async
+      }
+
+      case 'PRECACHE_KITTEN': {
+        const manager = getManager();
+        if (!manager || typeof manager.downloadKittenModel !== 'function') {
+          sendResponse({ success: false, error: 'TTS manager not ready' });
+          return false;
+        }
+        manager.downloadKittenModel(undefined, message.modelSize)
+          .then((ok) => sendResponse({ success: ok, error: ok ? undefined : 'KittenTTS model download failed' }))
+          .catch((err) => sendResponse({ success: false, error: err?.message || 'KittenTTS model download failed' }));
+        return true; // async
+      }
+
+      case 'CLEAR_KITTEN_CACHE': {
+        const manager = getManager();
+        if (!manager || typeof manager.clearKittenCache !== 'function') {
+          sendResponse({ success: false, error: 'TTS manager not ready' });
+          return false;
+        }
+        manager.clearKittenCache()
+          .then(() => sendResponse({ success: true }))
+          .catch((err) => sendResponse({ success: false, error: err?.message || 'Failed to clear KittenTTS cache' }));
+        return true; // async
+      }
+
+      case 'RELEASE_KITTEN': {
+        if (window.kittenEngine && typeof window.kittenEngine.release === 'function') {
+          if (message.modelSize && typeof window.kittenEngine.setModelSize === 'function') {
+            window.kittenEngine.setModelSize(message.modelSize);
+          }
+          window.kittenEngine.release()
+            .then(() => sendResponse({ success: true }))
+            .catch((err) => sendResponse({ success: false, error: err?.message || 'Failed to release KittenTTS session' }));
+          return true;
+        }
+        sendResponse({ success: true });
+        return false;
       }
 
       default:

@@ -29,19 +29,58 @@ import {
   isTinyAvaCacheReady,
   clearTinyAvaModelCache,
 } from './tinyAvaModelCache';
-import { isFarsiTtsEngine, isTinyAvaVoice } from './types';
+import { kokoroEngine, KokoroEngine, KOKORO_VOICE_CATALOG } from './kokoroEngine';
+import {
+  isKokoroSupportedLanguage,
+  normalizeTextForKokoro,
+  splitKokoroSentences,
+} from './kokoroNormalizer';
+import {
+  kittenEngine,
+  KittenTtsEngine,
+  KITTEN_VOICE_CATALOG,
+  KITTEN_MODEL_CATALOG,
+  KITTEN_MODEL_LIST,
+} from './kittenEngine';
+import {
+  isKittenSupportedLanguage,
+  preprocessKittenText,
+  chunkKittenText,
+} from './kittenFrontend';
+import {
+  isFarsiTtsEngine,
+  isLocalTtsEngine,
+  isTinyAvaVoice,
+  isKokoroVoice,
+  isKittenVoice,
+  isKittenModelSize,
+} from './types';
 
 if (typeof globalThis !== 'undefined') {
   const g = globalThis as any;
   g.farsiOfflineTts = farsiOfflineTts;
   g.piperEngine = piperEngine;
   g.tinyAvaEngine = tinyAvaEngine;
+  g.kokoroEngine = kokoroEngine;
+  g.kittenEngine = kittenEngine;
   g.espeakEngine = espeakEngine;
   g.customTtsEngine = customTtsEngine;
   g.PiperEngine = PiperEngine;
   g.TinyAvaEngine = TinyAvaEngine;
+  g.KokoroEngine = KokoroEngine;
+  g.KittenTtsEngine = KittenTtsEngine;
   g.EspeakEngine = EspeakEngine;
   g.CustomTtsEngine = CustomTtsEngine;
+  g.KOKORO_VOICE_CATALOG = KOKORO_VOICE_CATALOG;
+  g.isKokoroSupportedLanguage = isKokoroSupportedLanguage;
+  g.normalizeTextForKokoro = normalizeTextForKokoro;
+  g.splitKokoroSentences = splitKokoroSentences;
+  g.KITTEN_VOICE_CATALOG = KITTEN_VOICE_CATALOG;
+  g.KITTEN_MODEL_CATALOG = KITTEN_MODEL_CATALOG;
+  g.KITTEN_MODEL_LIST = KITTEN_MODEL_LIST;
+  g.isKittenSupportedLanguage = isKittenSupportedLanguage;
+  g.preprocessKittenText = preprocessKittenText;
+  g.chunkKittenText = chunkKittenText;
   g.farsiPhonemizer = farsiPhonemizer;
   g.encodePcmWav = encodePcmWav;
   g.encodePcmWavBuffer = encodePcmWavBuffer;
@@ -66,19 +105,37 @@ if (typeof globalThis !== 'undefined') {
   g.isTinyAvaCacheReady = isTinyAvaCacheReady;
   g.clearTinyAvaModelCache = clearTinyAvaModelCache;
   g.isFarsiTtsEngine = isFarsiTtsEngine;
+  g.isLocalTtsEngine = isLocalTtsEngine;
   g.isTinyAvaVoice = isTinyAvaVoice;
+  g.isKokoroVoice = isKokoroVoice;
+  g.isKittenVoice = isKittenVoice;
+  g.isKittenModelSize = isKittenModelSize;
 }
 
 export {
   farsiOfflineTts,
   piperEngine,
   tinyAvaEngine,
+  kokoroEngine,
+  kittenEngine,
   espeakEngine,
   customTtsEngine,
   PiperEngine,
   TinyAvaEngine,
+  KokoroEngine,
+  KittenTtsEngine,
   EspeakEngine,
   CustomTtsEngine,
+  KOKORO_VOICE_CATALOG,
+  isKokoroSupportedLanguage,
+  normalizeTextForKokoro,
+  splitKokoroSentences,
+  KITTEN_VOICE_CATALOG,
+  KITTEN_MODEL_CATALOG,
+  KITTEN_MODEL_LIST,
+  isKittenSupportedLanguage,
+  preprocessKittenText,
+  chunkKittenText,
   farsiPhonemizer,
   encodePcmWav,
   normalizePersianText,
@@ -100,5 +157,9 @@ export {
   isTinyAvaCacheReady,
   clearTinyAvaModelCache,
   isFarsiTtsEngine,
+  isLocalTtsEngine,
   isTinyAvaVoice,
+  isKokoroVoice,
+  isKittenVoice,
+  isKittenModelSize,
 };
