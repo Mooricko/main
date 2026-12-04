@@ -174,13 +174,12 @@ export class DocumentStorageService {
         const record = { ...meta, updatedAt: Date.now() };
         const req = store.put(record);
 
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => resolve();
+        req.onerror = () => reject(req.error || new Error('Failed to save document metadata'));
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
       } catch (err) {
-        // Fallback
-        this.memoryMetadata.set(meta.id, { ...meta, updatedAt: Date.now() });
-        resolve();
+        reject(err);
       }
     });
   }
@@ -210,13 +209,10 @@ export class DocumentStorageService {
         }
 
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
       } catch (err) {
-        for (const chunk of chunks) {
-          const key = `${chunk.documentId}:${chunk.chunkIndex}`;
-          this.memoryChunks.set(key, { ...chunk });
-        }
-        resolve();
+        reject(err);
       }
     });
   }
@@ -238,12 +234,12 @@ export class DocumentStorageService {
         const store = tx.objectStore(STORES.STRUCTURES);
         const req = store.put(structure);
 
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => resolve();
+        req.onerror = () => reject(req.error || new Error('Failed to save document structure'));
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
       } catch (err) {
-        this.memoryStructures.set(structure.documentId, { ...structure });
-        resolve();
+        reject(err);
       }
     });
   }
@@ -289,11 +285,12 @@ export class DocumentStorageService {
         const store = tx.objectStore(STORES.LOCATION_INDEXES);
         const req = store.put(locationIndex);
 
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => resolve();
+        req.onerror = () => reject(req.error || new Error('Failed to save location index'));
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
       } catch (err) {
-        resolve();
+        reject(err);
       }
     });
   }
@@ -719,4 +716,25 @@ export class DocumentStorageService {
 }
 
 // Export singleton instance
+export function formatDocumentSaveErrorMessage(err: unknown): string {
+  const errorObj = err && typeof err === 'object' ? (err as { name?: unknown; message?: unknown }) : null;
+  const name = typeof errorObj?.name === 'string' ? errorObj.name : '';
+  const message =
+    typeof errorObj?.message === 'string'
+      ? errorObj.message
+      : typeof err === 'string'
+        ? err
+        : '';
+
+  if (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    /quota/i.test(message)
+  ) {
+    return 'Failed to save document: local storage is full. Try deleting older documents.';
+  }
+
+  return 'Failed to save document to local storage. Your changes may not persist.';
+}
+
 export const documentStorageService = new DocumentStorageService();

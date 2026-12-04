@@ -56,7 +56,10 @@ import { useSmartAutoPause, AutoPauseReason } from './hooks/useSmartAutoPause';
 import { useControlsIdle } from './hooks/useControlsIdle';
 import { useReaderWindow } from './hooks/useReaderWindow';
 import { calculateWarmupStatus, WARMUP_TOTAL_WORDS } from './utils/smartPacing';
-import { documentStorageService } from './services/document/documentStorageService';
+import {
+  documentStorageService,
+  formatDocumentSaveErrorMessage,
+} from './services/document/documentStorageService';
 import { createDocumentHandle } from './services/document/documentHandle';
 import { workerProcessingService } from './services/worker/workerProcessingService';
 import {
@@ -81,7 +84,7 @@ import {
   extractShortcutKeyEvent,
   shouldHandleGlobalPaste,
 } from './utils/keyboardShortcuts';
-import { CheckCircle2, Zap, Upload, Undo2 } from 'lucide-react';
+import { CheckCircle2, Zap, Upload, Undo2, AlertCircle } from 'lucide-react';
 
 const DEFAULT_SETTINGS: ReaderSettings = {
   wpm: 320,
@@ -356,6 +359,7 @@ export default function App() {
   const [toastNotification, setToastNotification] = useState<{
     id: number;
     message: string;
+    variant?: 'default' | 'error';
     actionLabel?: string;
     actionTitle?: string;
     onAction?: () => void;
@@ -501,10 +505,11 @@ export default function App() {
     };
   }, [isTimerRunning, timerSecondsRemaining, isAutoPaused, initialTimerDuration, currentIndex, settings.highlightColor, settings.wpm, settings.doNotDisturb]);
 
-  // Show Toast with Do Not Disturb enforcement (bypassable for destructive-action Undo prompts)
+  // Show Toast with Do Not Disturb enforcement (bypassable for errors and destructive-action Undo prompts)
   const showToast = useCallback((
     msg: string,
     options?: {
+      variant?: 'default' | 'error';
       actionLabel?: string;
       actionTitle?: string;
       onAction?: () => void;
@@ -512,8 +517,9 @@ export default function App() {
       bypassDnd?: boolean;
     }
   ) => {
-    // When timer is set and Do Not Disturb is ON, suppress informational notifications
-    if (!options?.bypassDnd && isTimerSet && settings.doNotDisturb) {
+    const variant = options?.variant ?? 'default';
+    // When timer is set and Do Not Disturb is ON, suppress informational notifications (never suppress errors)
+    if (!options?.bypassDnd && variant !== 'error' && isTimerSet && settings.doNotDisturb) {
       return;
     }
     if (toastTimeoutRef.current) {
@@ -524,6 +530,7 @@ export default function App() {
     setToastNotification({
       id,
       message: msg,
+      variant,
       actionLabel: options?.actionLabel,
       actionTitle: options?.actionTitle,
       onAction: options?.onAction,
@@ -531,7 +538,7 @@ export default function App() {
     toastTimeoutRef.current = setTimeout(() => {
       setToastNotification((curr) => (curr?.id === id ? null : curr));
       toastTimeoutRef.current = null;
-    }, options?.durationMs ?? 4000);
+    }, options?.durationMs ?? (variant === 'error' ? 6000 : 4000));
   }, [isTimerSet, settings.doNotDisturb]);
 
   useEffect(() => {
@@ -974,11 +981,18 @@ export default function App() {
           safeStorage.setItem(STORAGE_KEYS.SAVED_DOCS, JSON.stringify(updated));
           return updated;
         });
+        return true;
       } catch (err) {
         console.error('Error saving document to IndexedDB storage:', err);
+        showToast(formatDocumentSaveErrorMessage(err), {
+          variant: 'error',
+          bypassDnd: true,
+          durationMs: 6000,
+        });
+        return false;
       }
     },
-    []
+    [showToast]
   );
 
   // Import handler for structured ReaderDocument objects
@@ -1006,8 +1020,10 @@ export default function App() {
         const stored = await getStoredCapturedText();
         if (stored && stored.text && stored.text.trim()) {
           if (!isMounted) return true;
-          handleApplyText(stored.text, stored.title || 'Web Selection');
-          showToast(`⚡ Loaded highlighted text from ${stored.title || 'webpage'}`);
+          const saved = await handleApplyText(stored.text, stored.title || 'Web Selection');
+          if (saved) {
+            showToast(`⚡ Loaded highlighted text from ${stored.title || 'webpage'}`);
+          }
           await clearStoredCapturedText();
           return true;
         }
@@ -1036,8 +1052,11 @@ export default function App() {
       if (isChromeExtensionEnvironment() && typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
         messageListener = (message: any) => {
           if (message && message.action === 'NEW_CAPTURED_TEXT' && message.text) {
-            handleApplyText(message.text, message.title || 'Web Selection');
-            showToast(`⚡ Captured highlighted text: "${message.title || 'Web Selection'}"`);
+            handleApplyText(message.text, message.title || 'Web Selection').then((saved) => {
+              if (saved) {
+                showToast(`⚡ Captured highlighted text: "${message.title || 'Web Selection'}"`);
+              }
+            });
           }
         };
 
@@ -1653,15 +1672,24 @@ export default function App() {
       id="adhd-reader-app"
       className={`h-screen max-h-screen overflow-hidden flex flex-col ${currentThemeConfig.bgClass} ${currentThemeConfig.textPrimary} transition-colors duration-200`}
     >
-      {/* Toast Notification (with optional Undo action) */}
+      {/* Toast Notification (with optional error styling or Undo action) */}
       {toastNotification && (
         <div
           id="app-toast-notification"
-          role="status"
-          aria-live="polite"
-          className="fixed top-16 right-4 z-[70] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-900 border border-red-500/50 text-white shadow-2xl animate-in slide-in-from-top-2 duration-200"
+          role={toastNotification.variant === 'error' ? 'alert' : 'status'}
+          aria-live={toastNotification.variant === 'error' ? 'assertive' : 'polite'}
+          data-toast-variant={toastNotification.variant || 'default'}
+          className={`fixed top-16 right-4 z-[70] flex items-center gap-3 px-4 py-2.5 rounded-xl max-w-md shadow-2xl animate-in slide-in-from-top-2 duration-200 ${
+            toastNotification.variant === 'error'
+              ? 'bg-red-950/95 border border-red-500 text-red-50'
+              : 'bg-slate-900 border border-red-500/50 text-white'
+          }`}
         >
-          <Zap className="w-4 h-4 text-red-500 fill-red-500 animate-pulse shrink-0" />
+          {toastNotification.variant === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <Zap className="w-4 h-4 text-red-500 fill-red-500 animate-pulse shrink-0" />
+          )}
           <span className="text-xs font-semibold">{toastNotification.message}</span>
           {toastNotification.actionLabel && toastNotification.onAction && (
             <button
@@ -1828,8 +1856,11 @@ export default function App() {
         isOpen={isExtensionHubOpen}
         onClose={() => setIsExtensionHubOpen(false)}
         onApplyCapturedText={(text, title) => {
-          handleApplyText(text, title || 'Captured Webpage Selection');
-          showToast(`⚡ Captured text loaded into Khoroos Reader!`);
+          handleApplyText(text, title || 'Captured Webpage Selection').then((saved) => {
+            if (saved) {
+              showToast(`⚡ Captured text loaded into Khoroos Reader!`);
+            }
+          });
         }}
         settings={settings}
         onUpdateSettings={handleUpdateSettings}

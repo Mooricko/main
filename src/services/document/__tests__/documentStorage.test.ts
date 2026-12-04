@@ -13,7 +13,11 @@
  * 9. ReaderDocumentHandle application abstraction
  */
 
-import { documentStorageService } from '../documentStorageService';
+import {
+  documentStorageService,
+  DocumentStorageService,
+  formatDocumentSaveErrorMessage,
+} from '../documentStorageService';
 import { chunkDocument, findChunkIndexForWord, buildLocationIndex } from '../chunking';
 import { createDocumentHandle } from '../documentHandle';
 import {
@@ -284,6 +288,72 @@ async function runTests() {
   assert(updatedSavedDocsRaw !== null, 'SAVED_DOCS remains in localStorage');
   const parsedUpdatedSavedDocs = JSON.parse(updatedSavedDocsRaw!);
   assert(parsedUpdatedSavedDocs[0].text === undefined, 'SAVED_DOCS in localStorage no longer has text property');
+
+  // ----------------------------------------------------
+  // 10. IndexedDB Save Failure Propagation & Error Toast Formatting
+  // ----------------------------------------------------
+  console.log('\n--- 10. IndexedDB Save Failure Propagation & Error Toast Formatting ---');
+  const quotaErr = { name: 'QuotaExceededError', message: 'The quota has been exceeded.' };
+  const quotaMsg = formatDocumentSaveErrorMessage(quotaErr);
+  assert(
+    quotaMsg.toLowerCase().includes('storage is full'),
+    'formatDocumentSaveErrorMessage returns storage-full message for QuotaExceededError'
+  );
+
+  const firefoxQuotaErr = { name: 'NS_ERROR_DOM_QUOTA_REACHED', message: '' };
+  assert(
+    formatDocumentSaveErrorMessage(firefoxQuotaErr).toLowerCase().includes('storage is full'),
+    'formatDocumentSaveErrorMessage handles Firefox NS_ERROR_DOM_QUOTA_REACHED'
+  );
+
+  const genericMsg = formatDocumentSaveErrorMessage(new Error('Disk I/O failure'));
+  assert(
+    genericMsg.toLowerCase().includes('failed to save document'),
+    'formatDocumentSaveErrorMessage returns user-friendly fallback message for generic errors'
+  );
+
+  // Verify IndexedDB transaction abort (e.g., commit-time QuotaExceededError) rejects createAndSaveDocument
+  const failingService = new DocumentStorageService();
+  const mockQuotaError = Object.assign(new Error('Quota exceeded'), { name: 'QuotaExceededError' });
+  const mockDb = {
+    transaction: () => {
+      const tx: any = {
+        error: mockQuotaError,
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        objectStore: () => ({
+          put: () => {
+            const req: any = { error: null, onsuccess: null, onerror: null };
+            queueMicrotask(() => {
+              if (tx.onabort) tx.onabort();
+            });
+            return req;
+          },
+        }),
+      };
+      return tx;
+    },
+  };
+  (failingService as any).isFallbackMode = false;
+  (failingService as any).db = mockDb;
+  (failingService as any).initPromise = Promise.resolve();
+
+  let caughtSaveError: unknown = null;
+  try {
+    await failingService.createAndSaveDocument({
+      id: 'doc-quota-fail',
+      title: 'Quota Fail Test',
+      text: 'This save should reject when the IndexedDB transaction aborts.',
+    });
+  } catch (err) {
+    caughtSaveError = err;
+  }
+  assert(caughtSaveError !== null, 'createAndSaveDocument rejects when IndexedDB transaction aborts');
+  assert(
+    formatDocumentSaveErrorMessage(caughtSaveError).toLowerCase().includes('storage is full'),
+    'Rejected IndexedDB QuotaExceededError formats to storage-full error toast text'
+  );
 
   console.log('\n========================================================');
   console.log(`🏁 Phase 2 Test Results: ${passed} passed, ${failed} failed`);
