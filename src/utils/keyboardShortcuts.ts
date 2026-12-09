@@ -7,8 +7,11 @@ export interface ShortcutKeyEventLike {
   shiftKey: boolean;
   repeat?: boolean;
   isComposing?: boolean;
+  defaultPrevented?: boolean;
   targetTagName?: string;
+  targetRole?: string;
   isContentEditable?: boolean;
+  isInteractiveControl?: boolean;
 }
 
 export interface ShortcutContext {
@@ -39,9 +42,138 @@ export type ShortcutAction =
 
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
+const INTERACTIVE_CONTROL_TAGS = new Set([
+  'BUTTON',
+  'INPUT',
+  'SELECT',
+  'TEXTAREA',
+  'OPTION',
+  'SUMMARY',
+  'DETAILS',
+  'A',
+]);
+
+const INTERACTIVE_CONTROL_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'listbox',
+  'menu',
+  'menubar',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'radio',
+  'radiogroup',
+  'scrollbar',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'tablist',
+  'textbox',
+  'treeitem',
+]);
+
+const INTERACTIVE_CONTROL_SELECTOR = [
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  'details',
+  'label[for]',
+  'a[href]',
+  'audio[controls]',
+  'video[controls]',
+  '[role="button"]',
+  '[role="checkbox"]',
+  '[role="combobox"]',
+  '[role="link"]',
+  '[role="listbox"]',
+  '[role="menu"]',
+  '[role="menubar"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="radio"]',
+  '[role="radiogroup"]',
+  '[role="scrollbar"]',
+  '[role="searchbox"]',
+  '[role="slider"]',
+  '[role="spinbutton"]',
+  '[role="switch"]',
+  '[role="tab"]',
+  '[role="tablist"]',
+  '[role="textbox"]',
+  '[role="treeitem"]',
+].join(', ');
+
+export interface InteractiveTargetLike {
+  tagName?: string;
+  href?: string;
+  role?: string | null;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+  hasAttribute?: (name: string) => boolean;
+  closest?: (selector: string) => unknown;
+  parentElement?: InteractiveTargetLike | null;
+}
+
+/**
+ * Returns true if the event target (or an ancestor) is a native button/control
+ * or ARIA interactive widget that should handle Space natively rather than
+ * triggering the global play/pause shortcut.
+ */
+export function isInteractiveControlTarget(
+  target: InteractiveTargetLike | EventTarget | null
+): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as InteractiveTargetLike;
+
+  // Handle Text nodes inside an interactive element
+  if (!el.tagName && el.parentElement) {
+    return isInteractiveControlTarget(el.parentElement);
+  }
+
+  if (el.isContentEditable) return true;
+
+  const tag = (el.tagName || '').toUpperCase();
+  if (tag === 'A') {
+    const hasHref =
+      typeof el.hasAttribute === 'function' ? el.hasAttribute('href') : Boolean(el.href);
+    if (hasHref) return true;
+  } else if (tag === 'LABEL') {
+    const hasFor = typeof el.hasAttribute === 'function' ? el.hasAttribute('for') : false;
+    if (hasFor) return true;
+  } else if (INTERACTIVE_CONTROL_TAGS.has(tag)) {
+    return true;
+  }
+
+  const roleAttr =
+    typeof el.getAttribute === 'function' ? el.getAttribute('role') : el.role ?? null;
+  if (roleAttr && INTERACTIVE_CONTROL_ROLES.has(roleAttr.trim().toLowerCase())) {
+    return true;
+  }
+
+  if (typeof el.closest === 'function') {
+    if (el.closest(INTERACTIVE_CONTROL_SELECTOR) || el.closest('[contenteditable="true"]')) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Resolves a keyboard event into a reader shortcut action while enforcing:
  * - No interception when typing in form fields, contenteditable elements, or IME composition
+ * - No interception when a focused control already handled the event (defaultPrevented)
+ * - No global Space play/pause interception when focus is on a button or interactive control
  * - No single-key shortcut firing when Ctrl/Cmd/Alt browser modifiers are held
  * - No background reader single-key shortcuts while modals/drawers are open
  * - Destructive Restart requires Shift + R (plain R never restarts the document)
@@ -51,7 +183,7 @@ export function resolveKeyboardShortcut(
   e: ShortcutKeyEventLike,
   ctx: ShortcutContext
 ): ShortcutAction | null {
-  if (e.isComposing) return null;
+  if (e.isComposing || e.defaultPrevented) return null;
 
   const tag = (e.targetTagName || '').toUpperCase();
   if (EDITABLE_TAGS.has(tag) || e.isContentEditable) {
@@ -100,8 +232,16 @@ export function resolveKeyboardShortcut(
   }
 
   // Playback & navigation
-  if (e.code === 'Space') {
-    if (e.repeat) return null;
+  if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') {
+    const role = (e.targetRole || '').trim().toLowerCase();
+    if (
+      e.repeat ||
+      e.isInteractiveControl ||
+      INTERACTIVE_CONTROL_TAGS.has(tag) ||
+      INTERACTIVE_CONTROL_ROLES.has(role)
+    ) {
+      return null;
+    }
     return { type: 'toggle_play' };
   }
   if (e.code === 'ArrowLeft') {
@@ -158,12 +298,26 @@ export function resolveKeyboardShortcut(
 }
 
 export function extractShortcutKeyEvent(e: KeyboardEvent): ShortcutKeyEventLike {
-  const target = e.target as HTMLElement | null;
+  const activeElement =
+    typeof document !== 'undefined'
+      ? (document.activeElement as HTMLElement | null)
+      : null;
+  const rawTarget = e.target as (HTMLElement & { parentElement?: HTMLElement | null }) | null;
+  const target =
+    rawTarget && (typeof rawTarget.tagName === 'string' || rawTarget.parentElement)
+      ? rawTarget
+      : activeElement;
+
   const isContentEditable = Boolean(
     target &&
       (target.isContentEditable ||
         (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))
   );
+
+  const targetRole =
+    target && typeof target.getAttribute === 'function'
+      ? target.getAttribute('role') || undefined
+      : undefined;
 
   return {
     key: e.key,
@@ -174,8 +328,12 @@ export function extractShortcutKeyEvent(e: KeyboardEvent): ShortcutKeyEventLike 
     shiftKey: e.shiftKey,
     repeat: e.repeat,
     isComposing: e.isComposing,
+    defaultPrevented: e.defaultPrevented,
     targetTagName: target?.tagName,
+    targetRole,
     isContentEditable,
+    isInteractiveControl:
+      isInteractiveControlTarget(target) || isInteractiveControlTarget(activeElement),
   };
 }
 

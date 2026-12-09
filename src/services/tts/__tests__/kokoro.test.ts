@@ -335,10 +335,10 @@ test('MV3 manifest, voice catalog, and SettingsDrawer expose required Kokoro-82M
   const resources: string[] = manifest.web_accessible_resources?.[0]?.resources || [];
   assert.ok(resources.includes('wasm/transformers/*'));
 
-  const drawerSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/SettingsDrawer.tsx'),
-    'utf8'
-  );
+  const drawerSource = [
+    fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsDrawer.tsx'), 'utf8'),
+    fs.readFileSync(path.resolve(process.cwd(), 'src/components/settings/EnglishTtsPanel.tsx'), 'utf8'),
+  ].join('\n');
   assert.match(drawerSource, /english-engine-kokoro-btn/);
   assert.match(drawerSource, /clear-kokoro-cache-btn/);
   assert.match(drawerSource, /https:\/\/huggingface\.co\/onnx-community\/Kokoro-82M-v1\.0-ONNX/);
@@ -493,10 +493,10 @@ test('Phase 4: dispatcher, curated voices, ExtensionHubModal/SettingsDrawer cont
   assert.match(hubSource, /Kokoro-82M \(Local q8\)/);
   assert.match(hubSource, /kokoroCache\.downloadProgress/);
 
-  const appSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/App.tsx'),
-    'utf8'
-  );
+  const appSource = [
+    fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8'),
+    fs.readFileSync(path.resolve(process.cwd(), 'src/hooks/useTtsDownloadStatus.ts'), 'utf8'),
+  ].join('\n');
   assert.match(appSource, /subscribeKokoroCache/);
   assert.match(appSource, /subscribeStatusNotice/);
 });

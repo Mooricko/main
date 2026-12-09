@@ -772,7 +772,10 @@ test('Phase 4: SettingsDrawer and ExtensionHubModal include Clear cached models 
   const fs = await import('node:fs');
   const path = await import('node:path');
 
-  const settingsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsDrawer.tsx'), 'utf8');
+  const settingsSrc = [
+    fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsDrawer.tsx'), 'utf8'),
+    fs.readFileSync(path.resolve(process.cwd(), 'src/components/settings/FarsiTtsPanel.tsx'), 'utf8'),
+  ].join('\n');
   const hubSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ExtensionHubModal.tsx'), 'utf8');
 
   for (const [name, src] of [

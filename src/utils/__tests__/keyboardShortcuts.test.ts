@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   resolveKeyboardShortcut,
+  extractShortcutKeyEvent,
+  isInteractiveControlTarget,
   shouldHandleGlobalPaste,
   isEditableTextTarget,
   ShortcutContext,
@@ -214,4 +216,123 @@ test('global paste handles non-text targets and skips editable text fields', () 
     true
   );
 });
+
+test('Space skips global play toggle when focus is on a button or interactive control', () => {
+  // Non-interactive background still toggles playback on Space
+  assert.deepEqual(
+    resolveKeyboardShortcut(keyEvent({ key: ' ', code: 'Space', targetTagName: 'BODY' }), defaultCtx),
+    { type: 'toggle_play' }
+  );
+  assert.deepEqual(
+    resolveKeyboardShortcut(keyEvent({ key: ' ', code: 'Space', targetTagName: 'DIV' }), defaultCtx),
+    { type: 'toggle_play' }
+  );
+
+  // Native interactive controls must not be hijacked by global Space
+  for (const tag of ['BUTTON', 'SUMMARY', 'A', 'INPUT', 'SELECT', 'TEXTAREA']) {
+    assert.equal(
+      resolveKeyboardShortcut(keyEvent({ key: ' ', code: 'Space', targetTagName: tag }), defaultCtx),
+      null,
+      `Expected Space to be skipped on <${tag.toLowerCase()}>`
+    );
+  }
+
+  // ARIA interactive widget roles must not be hijacked by global Space
+  for (const role of ['button', 'switch', 'checkbox', 'slider', 'tab', 'option', 'radio', 'menuitem']) {
+    assert.equal(
+      resolveKeyboardShortcut(
+        keyEvent({ key: ' ', code: 'Space', targetTagName: 'DIV', targetRole: role }),
+        defaultCtx
+      ),
+      null,
+      `Expected Space to be skipped on role="${role}"`
+    );
+  }
+
+  // Non-Space shortcuts (e.g. F, ArrowLeft) still work when a button happens to have focus
+  assert.deepEqual(
+    resolveKeyboardShortcut(keyEvent({ key: 'f', code: 'KeyF', targetTagName: 'BUTTON' }), defaultCtx),
+    { type: 'toggle_fullscreen' }
+  );
+
+  // Already-handled events (defaultPrevented) are never double-handled globally
+  assert.equal(
+    resolveKeyboardShortcut(
+      keyEvent({ key: ' ', code: 'Space', targetTagName: 'DIV', defaultPrevented: true }),
+      defaultCtx
+    ),
+    null
+  );
+});
+
+test('isInteractiveControlTarget & extractShortcutKeyEvent detect buttons, controls, and nested children', () => {
+  assert.equal(isInteractiveControlTarget({ tagName: 'BODY' }), false);
+  assert.equal(isInteractiveControlTarget({ tagName: 'DIV' }), false);
+  assert.equal(isInteractiveControlTarget({ tagName: 'A', hasAttribute: () => false }), false);
+  assert.equal(isInteractiveControlTarget({ tagName: 'A', hasAttribute: (a) => a === 'href' }), true);
+  assert.equal(isInteractiveControlTarget({ tagName: 'BUTTON' }), true);
+  assert.equal(isInteractiveControlTarget({ tagName: 'SUMMARY' }), true);
+  assert.equal(
+    isInteractiveControlTarget({ tagName: 'DIV', getAttribute: (a) => (a === 'role' ? 'button' : null) }),
+    true
+  );
+  assert.equal(
+    isInteractiveControlTarget({
+      tagName: 'SPAN',
+      closest: (sel: string) => (sel.includes('button') ? {} : null),
+    }),
+    true
+  );
+
+  // End-to-end extractShortcutKeyEvent -> resolveKeyboardShortcut for a focused button
+  const buttonEvent = {
+    key: ' ',
+    code: 'Space',
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    repeat: false,
+    isComposing: false,
+    defaultPrevented: false,
+    target: {
+      tagName: 'BUTTON',
+      isContentEditable: false,
+      getAttribute: () => null,
+      closest: () => null,
+    },
+  } as unknown as KeyboardEvent;
+
+  assert.equal(resolveKeyboardShortcut(extractShortcutKeyEvent(buttonEvent), defaultCtx), null);
+
+  // Even when a synthetic Space event targets BODY, focused document.activeElement button skips toggle_play
+  const prevDoc = (globalThis as any).document;
+  try {
+    (globalThis as any).document = {
+      activeElement: {
+        tagName: 'BUTTON',
+        isContentEditable: false,
+        getAttribute: () => null,
+        closest: () => null,
+      },
+    };
+    const bodyEvent = {
+      ...buttonEvent,
+      target: {
+        tagName: 'BODY',
+        isContentEditable: false,
+        getAttribute: () => null,
+        closest: () => null,
+      },
+    } as unknown as KeyboardEvent;
+    assert.equal(resolveKeyboardShortcut(extractShortcutKeyEvent(bodyEvent), defaultCtx), null);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as any).document;
+    } else {
+      (globalThis as any).document = prevDoc;
+    }
+  }
+});
+
 
