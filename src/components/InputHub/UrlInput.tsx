@@ -232,6 +232,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
         <button
           id="url-import-submit-button"
           type="submit"
+          aria-label="Import link"
           disabled={!url.trim() || isLoading || disabled}
           style={{
             backgroundColor: url.trim() && !isLoading ? highlight.hex : undefined,

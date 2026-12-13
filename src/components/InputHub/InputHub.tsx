@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { 
   Clipboard, 
-  Sparkles, 
-  Clock, 
   FileText, 
   ArrowRight, 
-  Layers, 
   Check, 
-  AlertCircle,
-  Upload
+  Upload,
+  Link2,
+  BookOpen
 } from 'lucide-react';
 import { ReaderSettings, ReaderDocument, SavedDocument, ImportState } from '../../types';
 import { DropZone } from './DropZone';
@@ -22,13 +20,16 @@ import {
 import { isUrlString, isMarkdownString } from '../../services/import/detectInput';
 import { calculateTextStats, isRtlText } from '../../utils/textParser';
 import { classifyDocumentScale } from '../../utils/performanceDiagnostics';
-import { HIGHLIGHT_COLORS, THEME_CONFIGS } from '../../utils/themeStyles';
+import { HIGHLIGHT_COLORS } from '../../utils/themeStyles';
 import { workerProcessingService } from '../../services/worker/workerProcessingService';
+import { SAMPLE_TEXTS } from '../../data/sampleTexts';
 
 interface InputHubProps {
   currentText: string;
   currentTitle: string;
   onImportDocument: (doc: ReaderDocument) => void;
+  onSelectSample?: (sample: SavedDocument) => void;
+  onOpenSamples?: () => void;
   savedDocuments?: SavedDocument[];
   onDeleteDocument?: (id: string) => void;
   settings: ReaderSettings;
@@ -45,13 +46,11 @@ interface InputHubProps {
 
 export const InputHub: React.FC<InputHubProps> = ({
   currentText,
-  currentTitle,
   onImportDocument,
-  savedDocuments,
-  onDeleteDocument,
+  onSelectSample,
+  onOpenSamples,
   settings,
   onClose,
-  onOpenExtensionHub,
   initialDroppedFile,
   onClearDroppedFile,
   initialDroppedUrl,
@@ -61,7 +60,9 @@ export const InputHub: React.FC<InputHubProps> = ({
   isDraggingOver = false,
 }) => {
   const [pastedText, setPastedText] = useState(currentText);
-  const [docTitle, setDocTitle] = useState(currentTitle);
+  // New imports always start with an empty optional title so they never inherit
+  // the currently open sample or previous document's title.
+  const [docTitle, setDocTitle] = useState('');
   const [importState, setImportState] = useState<ImportState>({ stage: 'idle' });
   const [lastAttemptedFile, setLastAttemptedFile] = useState<File | null>(null);
   const [lastAttemptedUrl, setLastAttemptedUrl] = useState<string | null>(null);
@@ -81,7 +82,6 @@ export const InputHub: React.FC<InputHubProps> = ({
   }, []);
 
   const highlight = HIGHLIGHT_COLORS[settings.highlightColor] || HIGHLIGHT_COLORS.red;
-  const theme = THEME_CONFIGS[settings.theme] || THEME_CONFIGS.midnight;
 
   // React 18 useDeferredValue ensures typing inside the textarea remains 60fps responsive
   // even for 100,000+ character documents, avoiding synchronous blocking stats calculations.
@@ -147,10 +147,11 @@ export const InputHub: React.FC<InputHubProps> = ({
 
     try {
       // 1. Reading & extraction phase
+      const explicitTitle = docTitle.trim() || undefined;
       const doc = await processUniversalInput(input, {
         forcedType,
         fileName,
-        title: docTitle || undefined,
+        title: explicitTitle,
         approvedProxy,
         onProgress: (percent, message) => {
           if (currentImportIdRef.current !== importTxId) return;
@@ -217,6 +218,9 @@ export const InputHub: React.FC<InputHubProps> = ({
       setTimeout(() => {
         if (currentImportIdRef.current === importTxId) {
           onImportDocument(doc);
+          setPastedText('');
+          setDocTitle('');
+          setUrlInputValue('');
           onClose?.();
         }
       }, 350);
@@ -297,14 +301,22 @@ export const InputHub: React.FC<InputHubProps> = ({
 
     // If already preloaded from quick preview, import instantly without re-fetching
     if (preloadedDoc) {
+      const explicitTitle = docTitle.trim();
+      const docToImport = explicitTitle
+        ? { ...preloadedDoc, title: explicitTitle }
+        : preloadedDoc;
+
       setImportState({
         stage: 'ready',
-        message: `Ready — ${preloadedDoc.metadata?.wordCount || 'Multiple'} words`,
-        document: preloadedDoc,
+        message: `Ready — ${docToImport.metadata?.wordCount || 'Multiple'} words`,
+        document: docToImport,
       });
 
       setTimeout(() => {
-        onImportDocument(preloadedDoc);
+        onImportDocument(docToImport);
+        setPastedText('');
+        setDocTitle('');
+        setUrlInputValue('');
         onClose?.();
       }, 300);
       return;
@@ -403,210 +415,278 @@ export const InputHub: React.FC<InputHubProps> = ({
 
   const isProcessing = ['detecting', 'reading', 'extracting', 'preparing'].includes(importState.stage);
 
+  const handleQuickSampleSelect = (sample: SavedDocument) => {
+    if (onSelectSample) {
+      onSelectSample(sample);
+      return;
+    }
+    const text = sample.text || '';
+    const doc: ReaderDocument = {
+      id: sample.id,
+      sourceType: sample.sourceType || 'text',
+      title: sample.title,
+      content: text,
+      direction: sample.direction || (isRtlText(text) ? 'rtl' : 'ltr'),
+      metadata: {
+        wordCount: sample.wordCount,
+      },
+    };
+    onImportDocument(doc);
+    onClose?.();
+  };
+
+  const quickSamples = SAMPLE_TEXTS.slice(0, 3);
+
   return (
-    <div id="universal-text-input-hub" className="flex flex-col h-full max-h-[85vh] text-slate-200">
-      {/* Main Input Content */}
-      <div className="flex-1 overflow-y-auto pr-1 space-y-4">
-        <div className="space-y-4">
-            {/* Status / Error Banner */}
-            <ImportStatus
-              state={importState}
-              onRetry={() => {
-                if (lastAttemptedFile) handleFileSelect(lastAttemptedFile);
-                else if (lastAttemptedUrl) handleImportUrl(lastAttemptedUrl);
-                else handleStartReading();
-              }}
-              onApproveProxy={(proxyId) => {
-                const target = importState.sourceUrl || lastAttemptedUrl;
-                if (target) {
-                  handleImportUrl(target, undefined, proxyId);
-                }
-              }}
-              onPasteFallback={() => {
-                setImportState({ stage: 'idle' });
-                if (lastAttemptedUrl && !docTitle) {
-                  try {
-                    const parsed = new URL(lastAttemptedUrl.startsWith('http') ? lastAttemptedUrl : `https://${lastAttemptedUrl}`);
-                    setDocTitle(parsed.hostname.replace(/^www\./, ''));
-                  } catch {
-                    setDocTitle(lastAttemptedUrl);
-                  }
-                }
-                setTimeout(() => textareaRef.current?.focus(), 50);
-              }}
-              onChooseAnotherFile={() => {
-                setImportState({ stage: 'idle' });
-                document.getElementById('universal-dropzone')?.click();
-              }}
-              onDismiss={() => setImportState({ stage: 'idle' })}
-            />
+    <div id="universal-text-input-hub" className="flex flex-col text-slate-200 space-y-5">
+      {/* Status / Error Banner */}
+      <ImportStatus
+        state={importState}
+        onRetry={() => {
+          if (lastAttemptedFile) handleFileSelect(lastAttemptedFile);
+          else if (lastAttemptedUrl) handleImportUrl(lastAttemptedUrl);
+          else handleStartReading();
+        }}
+        onApproveProxy={(proxyId) => {
+          const target = importState.sourceUrl || lastAttemptedUrl;
+          if (target) {
+            handleImportUrl(target, undefined, proxyId);
+          }
+        }}
+        onPasteFallback={() => {
+          setImportState({ stage: 'idle' });
+          setTimeout(() => textareaRef.current?.focus(), 50);
+        }}
+        onChooseAnotherFile={() => {
+          setImportState({ stage: 'idle' });
+          document.getElementById('universal-dropzone')?.click();
+        }}
+        onDismiss={() => setImportState({ stage: 'idle' })}
+      />
 
-            {/* Active Drag-in Highlight Banner */}
-            {isDraggingOver && (
-              <div className="p-3.5 rounded-2xl bg-red-500/15 border-2 border-dashed border-red-500 text-red-200 text-xs font-semibold flex items-center justify-center gap-2.5 animate-pulse shadow-lg shadow-red-500/10">
-                <Upload className="w-4 h-4 text-red-400 shrink-0" />
-                <span>Drop link or file anywhere to load into Universal Input Hub</span>
-              </div>
+      {/* Active Drag-in Highlight Banner */}
+      {isDraggingOver && (
+        <div className="p-3.5 rounded-2xl bg-red-500/15 border-2 border-dashed border-red-500 text-red-200 text-xs font-semibold flex items-center justify-center gap-2.5 animate-pulse shadow-lg shadow-red-500/10">
+          <Upload className="w-4 h-4 text-red-400 shrink-0" />
+          <span>Drop a file or link anywhere to import</span>
+        </div>
+      )}
+
+      {/* 1. Paste text */}
+      <section aria-labelledby="input-hub-paste-heading" className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            id="input-hub-paste-heading"
+            htmlFor="universal-text-input"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+          >
+            <FileText className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Paste text</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={handlePasteClipboard}
+            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors px-2 py-1 rounded-md hover:bg-slate-800 cursor-pointer"
+          >
+            {copySuccess ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-emerald-400">Pasted!</span>
+              </>
+            ) : (
+              <>
+                <Clipboard className="w-3.5 h-3.5" />
+                <span>Paste clipboard</span>
+              </>
             )}
+          </button>
+        </div>
 
-            {/* Drop Zone Area */}
-            <DropZone
-              onFileSelect={handleFileSelect}
-              onUrlSelect={handleImportUrl}
-              highlightColor={settings.highlightColor}
-              disabled={isProcessing}
-            />
+        <input
+          type="text"
+          value={docTitle}
+          onChange={(e) => setDocTitle(e.target.value)}
+          placeholder="Document Title (Optional)"
+          aria-label="Document Title (Optional)"
+          className="w-full bg-transparent border-b border-slate-800 hover:border-slate-700 focus:border-red-500 text-xs font-medium text-slate-300 placeholder-slate-500 px-1 py-1 focus:outline-none transition-colors"
+        />
 
-            {/* Divider */}
-            <div className="relative flex py-1 items-center">
-              <div className="flex-grow border-t border-slate-800"></div>
-              <span className="flex-shrink mx-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Or paste text or web URL
-              </span>
-              <div className="flex-grow border-t border-slate-800"></div>
-            </div>
+        <textarea
+          id="universal-text-input"
+          ref={textareaRef}
+          value={pastedText}
+          onChange={(e) => setPastedText(e.target.value)}
+          onPaste={handleTextareaPaste}
+          dir={isRtl ? 'rtl' : 'ltr'}
+          rows={4}
+          disabled={isProcessing}
+          placeholder="Paste articles, essays, notes, or Markdown here..."
+          className={`w-full p-3.5 rounded-xl bg-slate-900/80 border border-slate-700/80 hover:border-slate-600 focus:border-red-500 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-500/50 resize-y transition-all ${
+            isRtl ? 'font-vazirmatn text-right leading-relaxed' : 'font-sans'
+          }`}
+        />
 
-            {/* URL Dedicated Bar */}
-            <UrlInput
-              onImportUrl={handleImportUrl}
-              isLoading={isProcessing}
-              highlightColor={settings.highlightColor}
-              disabled={isProcessing}
-              wpm={settings.wpm}
-              externalUrl={urlInputValue}
-              onUrlChange={setUrlInputValue}
-            />
-
-            {/* Rich Text & Markdown Input Area */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <input
-                  type="text"
-                  value={docTitle}
-                  onChange={(e) => setDocTitle(e.target.value)}
-                  placeholder="Document Title (Optional)"
-                  className="bg-transparent border-b border-slate-800 hover:border-slate-700 focus:border-red-500 text-xs font-medium text-slate-300 placeholder-slate-600 px-1 py-1 focus:outline-none transition-colors w-1/2"
-                />
-
-                <button
-                  type="button"
-                  onClick={handlePasteClipboard}
-                  className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors px-2 py-1 rounded-md hover:bg-slate-800"
-                >
-                  {copySuccess ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Pasted!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Clipboard className="w-3.5 h-3.5" />
-                      <span>Paste Clipboard</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="relative">
-                <textarea
-                  id="universal-text-input"
-                  ref={textareaRef}
-                  value={pastedText}
-                  onChange={(e) => setPastedText(e.target.value)}
-                  onPaste={handleTextareaPaste}
-                  dir={isRtl ? 'rtl' : 'ltr'}
-                  rows={6}
-                  disabled={isProcessing}
-                  placeholder="Paste anything here: articles, essays, books, Markdown, or raw notes..."
-                  className={`w-full p-4 rounded-2xl bg-slate-900/80 border border-slate-700/80 hover:border-slate-600 focus:border-red-500 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-500/50 resize-y transition-all ${
-                    isRtl ? 'font-vazirmatn text-right leading-relaxed' : 'font-sans'
-                  }`}
-                />
-
-                {/* Real-time Detections & Badges */}
-                <div className="flex flex-wrap items-center justify-between gap-2 mt-2 px-1">
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    {isDetectedUrl ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUrlInputValue(pastedText.trim());
-                          setPastedText('');
-                        }}
-                        className="px-2 py-0.5 rounded-full bg-blue-950/60 border border-blue-800/60 text-blue-400 hover:text-blue-300 hover:bg-blue-900/60 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                        title="Transfer to URL Preview"
-                      >
-                        <span>🌐 Web Article URL</span>
-                        <span className="underline ml-1">Show Preview ↑</span>
-                      </button>
-                    ) : isDetectedMarkdown ? (
-                      <span className="px-2 py-0.5 rounded-full bg-purple-950/60 border border-purple-800/60 text-purple-400 text-[11px] font-medium flex items-center gap-1">
-                        📝 Markdown prose formatting
-                      </span>
-                    ) : isRtl ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-800/60 text-amber-400 text-[11px] font-medium flex items-center gap-1 font-vazirmatn">
-                        🇮🇷 راست‌چین (RTL / فارسی)
-                      </span>
-                    ) : null}
-
-                    {docScale !== 'normal' && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-800/60 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
-                        {docScale === 'extreme' ? '⚡ Extreme Document' : docScale === 'very-large' ? '📚 Book-Length' : '📘 Large Document'}
-                      </span>
-                    )}
-
-                    {pastedText.trim() && !isDetectedUrl && (
-                      <span>
-                        {stats.wordCount.toLocaleString()} words • ~{stats.estimatedMinutes}m read at {settings.wpm} WPM
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="text-[11px] text-slate-500 hidden sm:inline-block">
-                    Press <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">⌘+Enter</kbd> to read
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-      </div>
-
-      {/* Footer Controls */}
-      <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between shrink-0">
-          <div className="text-xs text-slate-500 flex items-center gap-3">
-            <span>Supports: TXT, MD, PDF, URL, Paste</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {onClose && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0">
+            {isDetectedUrl ? (
               <button
                 type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors"
+                onClick={() => {
+                  setUrlInputValue(pastedText.trim());
+                  setPastedText('');
+                }}
+                className="px-2 py-0.5 rounded-full bg-blue-950/60 border border-blue-800/60 text-blue-400 hover:text-blue-300 hover:bg-blue-900/60 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                title="Transfer to Import link"
               >
-                Cancel
+                <span>Web Article URL</span>
+                <span className="underline ml-1">Show Preview</span>
               </button>
+            ) : isDetectedMarkdown ? (
+              <span className="px-2 py-0.5 rounded-full bg-purple-950/60 border border-purple-800/60 text-purple-400 text-[11px] font-medium">
+                Markdown formatting
+              </span>
+            ) : isRtl ? (
+              <span className="px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-800/60 text-amber-400 text-[11px] font-medium font-vazirmatn">
+                راست‌چین (RTL)
+              </span>
+            ) : null}
+
+            {docScale !== 'normal' && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-800/60 text-emerald-400 text-[11px] font-medium">
+                {docScale === 'extreme' ? 'Extreme Document' : docScale === 'very-large' ? 'Book-Length' : 'Large Document'}
+              </span>
             )}
 
-            <button
-              id="start-reading-button"
-              type="button"
-              onClick={handleStartReading}
-              disabled={!pastedText.trim() || isProcessing}
-              style={{
-                backgroundColor: pastedText.trim() && !isProcessing ? highlight.hex : undefined,
-              }}
-              className={`px-5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all ${
-                pastedText.trim() && !isProcessing
-                  ? 'text-white shadow-lg shadow-red-500/20 hover:opacity-95 active:scale-95'
-                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              <span>{isDetectedUrl ? 'Import Article & Read' : 'Start Reading'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {pastedText.trim() && !isDetectedUrl ? (
+              <span>
+                {stats.wordCount.toLocaleString()} words • ~{stats.estimatedMinutes}m at {settings.wpm} WPM
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-500 hidden sm:inline">
+                Press <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">⌘+Enter</kbd> to read
+              </span>
+            )}
           </div>
+
+          <button
+            id="start-reading-button"
+            type="button"
+            onClick={handleStartReading}
+            disabled={!pastedText.trim() || isProcessing}
+            style={{
+              backgroundColor: pastedText.trim() && !isProcessing ? highlight.hex : undefined,
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+              pastedText.trim() && !isProcessing
+                ? 'text-white shadow-lg shadow-red-500/20 hover:opacity-95 active:scale-95 cursor-pointer'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <span>{isDetectedUrl ? 'Import Link & Read' : 'Start Reading'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
+      </section>
+
+      {/* 2. Open file */}
+      <section aria-labelledby="input-hub-file-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="input-hub-file-heading"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+          >
+            <Upload className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Open file</span>
+          </h3>
+          <span className="text-[11px] font-mono text-slate-500 uppercase">TXT · MD · PDF</span>
+        </div>
+
+        <DropZone
+          onFileSelect={handleFileSelect}
+          onUrlSelect={handleImportUrl}
+          highlightColor={settings.highlightColor}
+          disabled={isProcessing}
+        />
+      </section>
+
+      {/* 3. Import link */}
+      <section aria-labelledby="input-hub-link-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+        <label
+          id="input-hub-link-heading"
+          htmlFor="url-import-input"
+          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+        >
+          <Link2 className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+          <span>Import link</span>
+        </label>
+
+        <UrlInput
+          onImportUrl={handleImportUrl}
+          isLoading={isProcessing}
+          highlightColor={settings.highlightColor}
+          disabled={isProcessing}
+          wpm={settings.wpm}
+          externalUrl={urlInputValue}
+          onUrlChange={setUrlInputValue}
+        />
+      </section>
+
+      {/* 4. Try a sample */}
+      <section aria-labelledby="input-hub-samples-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="input-hub-samples-heading"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Try a sample</span>
+          </h3>
+
+          {onOpenSamples && (
+            <button
+              id="browse-all-samples-btn"
+              type="button"
+              onClick={onOpenSamples}
+              className="text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            >
+              All samples ({SAMPLE_TEXTS.length}) →
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          {quickSamples.map((sample, idx) => (
+            <button
+              key={sample.id}
+              id={idx === 0 ? 'open-default-sample-btn' : undefined}
+              type="button"
+              disabled={isProcessing}
+              onClick={() => handleQuickSampleSelect(sample)}
+              className="group w-full text-left px-3 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-200 group-hover:text-white truncate">
+                    {sample.title}
+                  </span>
+                  {idx === 0 && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium shrink-0">
+                      Sample
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {sample.wordCount} words{sample.category ? ` • ${sample.category}` : ''}
+                </div>
+              </div>
+              <span className="text-xs font-medium text-red-400 group-hover:translate-x-0.5 transition-transform shrink-0">
+                Open →
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

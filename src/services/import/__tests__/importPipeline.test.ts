@@ -528,6 +528,109 @@ startxref
     }
   }
 
+  // 12. TITLE DERIVATION & EXPLICIT OVERRIDE ACROSS IMPORT SOURCES
+  console.log('\n--- 12. Title Derivation & Explicit Override ---');
+  {
+    // Plain pasted text without title derives title from content (never inherits sample title)
+    const pastedNoTitle = await processUniversalInput(
+      'Quantum Mechanics in Daily Life\n\nEvery transistor relies on quantum tunneling.',
+      { forcedType: 'text', title: undefined }
+    );
+    assert(
+      pastedNoTitle.title === 'Quantum Mechanics in Daily Life',
+      'Derives title from pasted plain text when optional title is omitted'
+    );
+
+    // Whitespace-only optional title is treated as empty and derives from content
+    const pastedBlankTitle = await processUniversalInput(
+      'Deep Work Field Notes\n\nSustained focus requires clear boundaries.',
+      { forcedType: 'text', title: '    ' }
+    );
+    assert(
+      pastedBlankTitle.title === 'Deep Work Field Notes',
+      'Treats whitespace-only title as empty and derives title from content'
+    );
+
+    // Explicit user-entered title overrides derived title on plain text & markdown
+    const pastedExplicit = await processUniversalInput(
+      'Deep Work Field Notes\n\nSustained focus requires clear boundaries.',
+      { forcedType: 'text', title: '  My Custom Study Note  ' }
+    );
+    assert(
+      pastedExplicit.title === 'My Custom Study Note',
+      'Uses trimmed user-entered title for plain text when provided'
+    );
+
+    const mdAutoTitle = await processUniversalInput(
+      '# Distributed Consensus Primer\n\nRaft splits consensus into leader election and log replication.',
+      { forcedType: 'text', title: undefined }
+    );
+    assert(
+      mdAutoTitle.title === 'Distributed Consensus Primer',
+      'Derives title from Markdown H1 when optional title is omitted'
+    );
+
+    const mdExplicitTitle = await processUniversalInput(
+      '# Distributed Consensus Primer\n\nRaft splits consensus into leader election and log replication.',
+      { forcedType: 'text', title: 'Raft Summary' }
+    );
+    assert(
+      mdExplicitTitle.title === 'Raft Summary',
+      'Applies explicit user-entered title even when plain text auto-detects as Markdown'
+    );
+
+    // Filename derivation vs explicit override on TXT files
+    const txtFromFile = await processUniversalInput('Body line one.\nBody line two.', {
+      forcedType: 'txt',
+      fileName: 'Quarterly_Briefing.txt',
+      title: undefined,
+    });
+    assert(
+      txtFromFile.title === 'Quarterly_Briefing',
+      'Derives title from filename for TXT upload when optional title is omitted'
+    );
+
+    const txtExplicit = await processUniversalInput('Body line one.\nBody line two.', {
+      forcedType: 'txt',
+      fileName: 'Quarterly_Briefing.txt',
+      title: 'Q4 Highlights',
+    });
+    assert(
+      txtExplicit.title === 'Q4 Highlights',
+      'Uses explicit user-entered title for TXT upload when provided'
+    );
+
+    // URL import derives from article metadata when omitted and honors explicit title when entered
+    const originalFetch = global.fetch;
+    (global as any).fetch = async () =>
+      ({
+        ok: true,
+        text: async () =>
+          '<html><head><meta property="og:title" content="How Ocean Currents Shape Climate"></head><body><article><p>Thermohaline circulation moves thermal energy across every major ocean basin on Earth.</p></article></body></html>',
+      }) as any;
+    try {
+      const urlDerived = await processUniversalInput('https://example.org/ocean-currents', {
+        forcedType: 'url',
+        title: undefined,
+      });
+      assert(
+        urlDerived.title === 'How Ocean Currents Shape Climate',
+        'Derives title from article metadata when optional title is omitted'
+      );
+
+      const urlExplicit = await processUniversalInput('https://example.org/ocean-currents', {
+        forcedType: 'url',
+        title: 'Climate Reading Assignment',
+      });
+      assert(
+        urlExplicit.title === 'Climate Reading Assignment',
+        'Uses explicit user-entered title for URL import when provided'
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
+  }
+
   console.log('\n=============================================');
   console.log(`🏁 Test Results: ${testsPassed} passed, ${testsFailed} failed`);
   console.log('=============================================\n');

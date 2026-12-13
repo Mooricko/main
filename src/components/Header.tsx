@@ -1,13 +1,11 @@
 import React from 'react';
 import { 
-  BookOpen, 
+  FilePlus2,
   Settings, 
   Maximize2, 
   Minimize2, 
-  Sparkles, 
   Eye,
   AlignLeft,
-  Zap,
   Sun,
   Moon,
   Timer,
@@ -45,8 +43,6 @@ export const Header: React.FC<HeaderProps> = ({
   viewMode,
   onToggleViewMode,
   onOpenTextInput,
-  onOpenOverview,
-  onOpenSidebar,
   onOpenSettings,
   onOpenShortcuts,
   isFullscreen,
@@ -65,15 +61,15 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="app-header"
-      className={`w-full border-b ${theme.borderClass} ${theme.cardBgClass} transition-opacity duration-700 ease-out z-30 shrink-0 ${
+      className={`w-full border-b ${theme.borderClass} ${theme.cardBgClass} transition-opacity duration-700 ease-out z-30 shrink-0 flex flex-col [@media(max-height:500px)_and_(min-width:640px)]:flex-row [@media(max-height:500px)_and_(min-width:640px)]:items-center [@media(max-height:500px)_and_(min-width:640px)]:justify-between [@media(max-height:500px)_and_(min-width:640px)]:px-4 [@media(max-height:500px)_and_(min-width:640px)]:py-1 [@media(max-height:500px)_and_(min-width:640px)]:gap-2 ${
         isIdle ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 py-2.5 sm:px-6 flex items-center justify-between gap-3">
+      <div className="w-full max-w-7xl mx-auto px-2.5 py-1.5 sm:px-6 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 [@media(max-height:500px)_and_(min-width:640px)]:contents">
         {/* Brand & Document Name */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 [@media(max-height:500px)_and_(min-width:640px)]:order-1">
           <div 
-            className="flex items-center justify-center w-9 h-9 rounded-xl bg-white border border-slate-700/40 text-black shrink-0 shadow-sm overflow-hidden p-1 transition-transform hover:scale-105"
+            className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl bg-white border border-slate-700/40 text-black shrink-0 shadow-sm overflow-hidden p-1 transition-transform hover:scale-105"
             title="Khoroos Reader"
           >
             <KhoroosLogo className="w-full h-full text-black" />
@@ -81,18 +77,18 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className={`text-base sm:text-lg font-bold tracking-tight ${theme.textPrimary} truncate`}>
+              <h1 className={`text-sm sm:text-lg [@media(max-height:500px)]:text-sm font-bold tracking-tight ${theme.textPrimary} truncate`}>
                 Khoroos Reader
               </h1>
             </div>
-            <p className={`text-xs ${theme.textMuted} truncate max-w-[200px] sm:max-w-xs md:max-w-md`}>
+            <p className={`text-[11px] sm:text-xs ${theme.textMuted} truncate max-w-[140px] sm:max-w-xs md:max-w-md [@media(max-height:500px)]:hidden`}>
               {currentTitle}
             </p>
           </div>
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 select-none">
+        <div className="flex items-center gap-1 sm:gap-2 select-none shrink-0 [@media(max-height:500px)_and_(min-width:640px)]:order-3">
           {/* Reading Statistics & Analytics Button */}
           {onOpenStatsModal && (
             <button
@@ -101,10 +97,10 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenStatsModal}
               title="Reading Statistics & Heatmap Analytics (Average WPM, words read, sessions)"
               aria-label="Reading Statistics"
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-all shadow-xs`}
+              className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-all shadow-xs`}
             >
               <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden md:inline">Stats</span>
+              <span className="hidden md:inline [@media(max-height:500px)]:hidden">Stats</span>
             </button>
           )}
 
@@ -116,14 +112,14 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenTimerModal}
               title={isTimerSet ? `Focus Session: ${timerFormatted} remaining (Click to configure)` : 'Start Focus Timer'}
               aria-label="Focus Timer"
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold transition-all ${
                 isTimerSet
                   ? `${highlight.bgBadge} border font-mono shadow-xs`
                   : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
               }`}
             >
               <Timer className={`w-3.5 h-3.5 ${isTimerRunning ? 'animate-pulse text-red-500' : ''}`} />
-              <span className={isTimerSet ? 'font-mono' : 'hidden md:inline'}>
+              <span className={isTimerSet ? 'font-mono' : 'hidden md:inline [@media(max-height:500px)]:hidden'}>
                 {isTimerSet ? timerFormatted : 'Timer'}
               </span>
               {isTimerSet && settings.doNotDisturb && (
@@ -144,7 +140,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             title={settings.theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
             aria-label="Toggle Dark/Light Mode"
-            className={`p-2 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+            className={`p-1.5 sm:p-2 [@media(max-height:500px)]:p-1.5 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
           >
             {settings.theme === 'light' ? (
               <Moon className="w-4 h-4 text-slate-700" />
@@ -160,7 +156,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenShortcuts}
             title="Help & Keyboard Shortcuts (?)"
             aria-label="Help & Keyboard Shortcuts"
-            className={`p-2 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors flex items-center justify-center`}
+            className={`p-1.5 sm:p-2 [@media(max-height:500px)]:p-1.5 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors flex items-center justify-center`}
           >
             <span className="w-4 h-4 flex items-center justify-center text-xs font-bold leading-none select-none">
               ?
@@ -174,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenSettings}
             title="Settings"
             aria-label="Settings"
-            className={`p-2 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+            className={`p-1.5 sm:p-2 [@media(max-height:500px)]:p-1.5 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -186,44 +182,63 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onToggleFullscreen}
             title={isFullscreen ? 'Exit Fullscreen' : 'Enter Distraction-Free Fullscreen'}
             aria-label="Toggle Fullscreen"
-            className={`p-2 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+            className={`p-1.5 sm:p-2 [@media(max-height:500px)]:p-1.5 rounded-lg border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Mode Switcher Under Header */}
+      {/* Mode Switcher & Direct Open Text Action (moves inline on short landscape viewports) */}
       <div 
         id="mode-switcher-bar"
-        className={`w-full border-t ${theme.borderClass} bg-black/10 py-1.5 px-4 flex items-center justify-center`}
+        className={`w-full border-t ${theme.borderClass} bg-black/10 py-1 sm:py-1.5 px-2.5 sm:px-6 flex items-center justify-between sm:justify-center gap-2 sm:gap-3 [@media(max-height:500px)_and_(min-width:640px)]:order-2 [@media(max-height:500px)_and_(min-width:640px)]:w-auto [@media(max-height:500px)_and_(min-width:640px)]:border-t-0 [@media(max-height:500px)_and_(min-width:640px)]:bg-transparent [@media(max-height:500px)_and_(min-width:640px)]:p-0 [@media(max-height:500px)_and_(min-width:640px)]:gap-2`}
       >
-        <div className="flex items-center p-1 rounded-xl bg-black/20 border border-white/5 shadow-xs">
+        {onOpenTextInput && (
+          <button
+            id="open-text-btn"
+            type="button"
+            onClick={onOpenTextInput}
+            title="Open text — paste text, open a file, import a link, or try a sample (Ctrl/Cmd + O)"
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary} hover:brightness-110 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
+          >
+            <FilePlus2
+              className="w-3.5 h-3.5 shrink-0"
+              style={{ color: highlight.hex }}
+              aria-hidden="true"
+            />
+            <span>Open text</span>
+          </button>
+        )}
+
+        <div className="flex items-center p-0.5 sm:p-1 rounded-xl bg-black/20 border border-white/5 shadow-xs">
           <button
             id="view-mode-rsvp-btn"
             type="button"
             onClick={() => onToggleViewMode('rsvp')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
               viewMode === 'rsvp'
                 ? `${highlight.bgBadge} border shadow-xs`
                 : `${theme.textMuted} hover:${theme.textPrimary}`
             }`}
           >
-            <Eye className="w-3.5 h-3.5" />
-            <span>Word by Word (RSVP)</span>
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline [@media(max-height:500px)]:hidden">Word by Word (RSVP)</span>
+            <span className="sm:hidden [@media(max-height:500px)]:inline">RSVP</span>
           </button>
           <button
             id="view-mode-flow-btn"
             type="button"
             onClick={() => onToggleViewMode('flow')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
               viewMode === 'flow'
                 ? `${highlight.bgBadge} border shadow-xs`
                 : `${theme.textMuted} hover:${theme.textPrimary}`
             }`}
           >
-            <AlignLeft className="w-3.5 h-3.5" />
-            <span>Full Text Flow</span>
+            <AlignLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline [@media(max-height:500px)]:hidden">Full Text Flow</span>
+            <span className="sm:hidden [@media(max-height:500px)]:inline">Flow</span>
           </button>
         </div>
       </div>

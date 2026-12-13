@@ -81,14 +81,15 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
   };
 
   return (
-    <div className="w-full flex flex-col gap-2 select-none">
+    <div className="w-full flex flex-col [@media(max-height:500px)_and_(min-width:640px)]:flex-row [@media(max-height:500px)_and_(min-width:640px)]:items-center gap-1.5 sm:gap-2 [@media(max-height:500px)_and_(min-width:640px)]:gap-3 select-none">
       {/* Header bar: Label & Fine-tune steppers */}
-      <div className="flex items-center justify-between text-xs">
-        <div className="flex items-center gap-1.5 font-medium flex-wrap">
-          <Gauge className="w-3.5 h-3.5 text-slate-400" />
-          <span className={theme.textMuted}>Target Speed:</span>
+      <div className="flex items-center justify-between gap-2 text-xs [@media(max-height:500px)_and_(min-width:640px)]:shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 font-medium flex-wrap min-w-0">
+          <Gauge className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className={`hidden min-[400px]:inline ${theme.textMuted} whitespace-nowrap`}>Target Speed:</span>
+          <span className={`min-[400px]:hidden ${theme.textMuted} whitespace-nowrap`}>Speed:</span>
           <span 
-            className="font-mono font-bold px-2 py-0.5 rounded-md text-xs border border-white/10"
+            className="font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs border border-white/10 whitespace-nowrap"
             style={{ color: highlightHex, backgroundColor: `${highlightHex}15` }}
           >
             {wpm} WPM
@@ -120,7 +121,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
               id="player-smart-pace-chip"
               type="button"
               onClick={onToggleSmartPace}
-              className={`inline-flex items-center gap-1.5 font-mono font-medium px-2.5 py-0.5 rounded-md text-[11px] border transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border transition-all cursor-pointer whitespace-nowrap ${
                 smartPaceAnalysis?.speedCategory === 'fast'
                   ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/15 shadow-xs'
                   : smartPaceAnalysis?.speedCategory === 'slower' || smartPaceAnalysis?.speedCategory === 'slowest'
@@ -140,7 +141,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
                   ? 'text-amber-400'
                   : 'text-indigo-400'
               }`} />
-              <span className="hidden sm:inline font-semibold">Smart Pace:</span>
+              <span className="hidden sm:inline [@media(max-height:500px)]:hidden font-semibold">Smart Pace:</span>
               <span>
                 {smartPaceAnalysis?.speedCategory === 'fast'
                   ? `Swift (-${Math.round((1 - smartPaceAnalysis.multiplier) * 100)}%)`
@@ -157,7 +158,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
               id="player-drift-chip"
               type="button"
               onClick={onToggleDrift}
-              className="inline-flex items-center gap-1.5 font-mono font-medium px-2.5 py-0.5 rounded-md text-[11px] border border-cyan-500/30 text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 transition-all cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border border-cyan-500/30 text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 transition-all cursor-pointer shadow-xs whitespace-nowrap"
               title={
                 driftOffset !== undefined && driftOffset !== 0
                   ? `Drift Animation active: ${driftOffset > 0 ? `+${driftOffset}px right` : `${driftOffset}px left`} (Click to toggle)`
@@ -165,7 +166,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
               }
             >
               <MoveHorizontal className="w-3 h-3 text-cyan-400" />
-              <span className="hidden sm:inline font-semibold">Drift:</span>
+              <span className="hidden sm:inline [@media(max-height:500px)]:hidden font-semibold">Drift:</span>
               <span>
                 {driftOffset !== undefined && driftOffset !== 0
                   ? (driftOffset > 0 ? `+${driftOffset}px` : `${driftOffset}px`)
@@ -176,13 +177,13 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
         </div>
 
         {/* Nudge - / + buttons for micro-adjustments */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => handleStep(-25)}
             title="Decrease speed by 25 WPM"
             aria-label="Decrease speed"
-            className={`p-1 rounded-md border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+            className={`p-1 rounded-md border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors cursor-pointer`}
           >
             <Minus className="w-3 h-3" />
           </button>
@@ -191,7 +192,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
             onClick={() => handleStep(25)}
             title="Increase speed by 25 WPM"
             aria-label="Increase speed"
-            className={`p-1 rounded-md border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+            className={`p-1 rounded-md border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors cursor-pointer`}
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -199,7 +200,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
       </div>
 
       {/* Stepped Slider Toggle matching the user reference */}
-      <div className="relative pt-6 pb-2 px-3">
+      <div className="relative pt-5 sm:pt-6 [@media(max-height:500px)]:pt-4 pb-1 sm:pb-2 [@media(max-height:500px)]:pb-0.5 px-3 [@media(max-height:500px)_and_(min-width:640px)]:flex-1 [@media(max-height:500px)_and_(min-width:640px)]:min-w-[200px]">
         {/* Preset labels above the track */}
         <div className="absolute top-0 left-3 right-3 flex justify-between pointer-events-none">
           {SPEED_PRESETS.map((preset) => {
@@ -208,7 +209,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
             return (
               <div
                 key={preset}
-                className="absolute -translate-x-1/2 text-[11px] font-mono font-semibold transition-colors duration-150"
+                className="absolute -translate-x-1/2 text-[10px] sm:text-[11px] font-mono font-semibold transition-colors duration-150"
                 style={{
                   left: `${presetPercent}%`,
                   color: isClosest ? highlightHex : '#94a3b8',
@@ -224,7 +225,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
         <div
           ref={trackRef}
           onPointerDown={handleTrackPointer}
-          className="relative h-7 flex items-center cursor-pointer touch-none group"
+          className="relative h-6 sm:h-7 [@media(max-height:500px)]:h-6 flex items-center cursor-pointer touch-none group"
           role="slider"
           aria-valuenow={wpm}
           aria-valuemin={minWpm}

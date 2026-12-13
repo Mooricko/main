@@ -18,7 +18,9 @@ import {
   Headphones,
   Flame,
   MoveHorizontal,
-  AlignLeft
+  AlignLeft,
+  SlidersHorizontal,
+  X
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { HighlightedWordParts, ReaderSettings, ReadingHeatmapData, WarmupStatus } from '../types';
@@ -100,6 +102,34 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const [hasFinished, setHasFinished] = useState(false);
   const [docStructure, setDocStructure] = useState<DocumentStructure | null>(null);
+  const [isQuickControlsOpen, setIsQuickControlsOpen] = useState(false);
+  const quickControlsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isIdle && isQuickControlsOpen) {
+      setIsQuickControlsOpen(false);
+    }
+  }, [isIdle, isQuickControlsOpen]);
+
+  useEffect(() => {
+    if (!isQuickControlsOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (quickControlsRef.current && !quickControlsRef.current.contains(event.target as Node)) {
+        setIsQuickControlsOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsQuickControlsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isQuickControlsOpen]);
 
   useEffect(() => {
     setHasFinished(false);
@@ -476,29 +506,198 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
   const isTextRtl = words.length > 0 && Boolean(words[0]?.isRtl || words.some((w) => w?.isRtl));
 
   return (
-    <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-3 sm:py-6 justify-between min-h-0 overflow-hidden relative">
+    <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-2 sm:py-4 [@media(max-height:500px)]:py-1 justify-between min-h-0 overflow-hidden relative">
       {/* Top Status & Context Info */}
       <div 
-        className={`flex items-center justify-between gap-3 text-xs transition-opacity duration-700 ease-out shrink-0 z-20 ${
+        className={`flex items-center justify-between gap-2 sm:gap-3 text-xs transition-opacity duration-700 ease-out shrink-0 z-20 [@media(max-height:500px)_and_(max-width:1279px)]:pl-8 ${
           isIdle ? 'opacity-0' : 'opacity-100'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <span className={`px-2.5 py-1 rounded-md border ${theme.borderClass} ${theme.cardBgClass} font-mono font-medium ${theme.textPrimary}`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md border ${theme.borderClass} ${theme.cardBgClass} font-mono font-medium ${theme.textPrimary} whitespace-nowrap`}>
             {currentIndex + 1} <span className={theme.textMuted}>/ {effectiveTotalWords}</span>
           </span>
-          <span className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md border ${theme.borderClass} ${theme.cardBgClass} ${theme.textMuted}`}>
+          <span className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-md border ${theme.borderClass} ${theme.cardBgClass} ${theme.textMuted} whitespace-nowrap`}>
             <Clock className="w-3.5 h-3.5" />
             <span>{formattedTimeRemaining} left</span>
           </span>
         </div>
+
+        {/* Compact Quick Controls Toggle (used when fixed right rail is hidden on narrow/short viewports) */}
+        <div ref={quickControlsRef} className="relative flex xl:hidden [@media(max-height:560px)]:flex items-center">
+          <button
+            id="rsvp-compact-controls-toggle"
+            type="button"
+            onClick={() => setIsQuickControlsOpen((prev) => !prev)}
+            aria-expanded={isQuickControlsOpen}
+            aria-controls="rsvp-compact-controls-popover"
+            aria-label="Toggle RSVP quick controls"
+            title="RSVP quick controls"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+              isQuickControlsOpen
+                ? 'border-white/25 bg-white/10 text-white'
+                : `${theme.borderClass} ${theme.cardBgClass} ${theme.textMuted} hover:${theme.textPrimary}`
+            }`}
+          >
+            {isQuickControlsOpen ? (
+              <X className="w-3.5 h-3.5" />
+            ) : (
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            )}
+            <span>Controls</span>
+          </button>
+
+          {isQuickControlsOpen && (
+            <div
+              id="rsvp-compact-controls-popover"
+              role="region"
+              aria-label="RSVP quick controls menu"
+              className={`absolute right-0 top-full mt-1.5 z-40 w-60 max-w-[calc(100vw-24px)] p-2.5 rounded-xl border ${theme.borderClass} ${theme.cardBgClass} backdrop-blur-md shadow-2xl space-y-2.5 select-none`}
+            >
+              {/* Words per flash */}
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-medium ${theme.textMuted}`}>Words</span>
+                <div className={`flex items-center rounded-lg border ${theme.borderClass} p-0.5 gap-0.5`}>
+                  {([1, 3, 5] as const).map((count) => {
+                    const isSelected = (settings.chunkSize || 1) === count;
+                    return (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => onUpdateSettings({ chunkSize: count })}
+                        aria-label={`Show ${count} words per flash`}
+                        className={`px-2 py-1 rounded-md font-mono font-bold text-[11px] transition-all cursor-pointer ${
+                          isSelected ? 'text-white shadow-xs' : `${theme.textMuted} hover:${theme.textPrimary}`
+                        }`}
+                        style={isSelected ? { backgroundColor: highlight.hex } : undefined}
+                      >
+                        {count}w
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Word Size */}
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-medium ${theme.textMuted}`}>Size</span>
+                <div className={`flex items-center rounded-lg border ${theme.borderClass} p-0.5 gap-1 font-mono`}>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ fontSize: Math.max(28, settings.fontSize - 4) })}
+                    aria-label="Decrease word size (-)"
+                    className={`px-2 py-1 rounded-md font-bold text-[11px] ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors cursor-pointer`}
+                  >
+                    A-
+                  </button>
+                  <span className={`px-1 text-[11px] font-bold ${theme.textPrimary}`}>{settings.fontSize}</span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ fontSize: Math.min(100, settings.fontSize + 4) })}
+                    aria-label="Increase word size (+)"
+                    className={`px-2 py-1 rounded-md font-bold text-[11px] ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors cursor-pointer`}
+                  >
+                    A+
+                  </button>
+                </div>
+              </div>
+
+              {/* Toggles */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ smartPace: !settings.smartPace })}
+                  aria-label="Toggle Smart Pace"
+                  className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-mono transition-all cursor-pointer ${
+                    settings.smartPace
+                      ? 'font-bold'
+                      : `${theme.borderClass} ${theme.textMuted} opacity-80 hover:opacity-100`
+                  }`}
+                  style={
+                    settings.smartPace
+                      ? {
+                          borderColor: `${highlight.hex}60`,
+                          color: highlight.hex,
+                          backgroundColor: `${highlight.hex}18`,
+                        }
+                      : undefined
+                  }
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span className="mt-0.5">Pace</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ driftAnimation: !settings.driftAnimation })}
+                  aria-label="Toggle Drift Animation"
+                  className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-mono transition-all cursor-pointer ${
+                    settings.driftAnimation
+                      ? 'font-bold'
+                      : `${theme.borderClass} ${theme.textMuted} opacity-80 hover:opacity-100`
+                  }`}
+                  style={
+                    settings.driftAnimation
+                      ? {
+                          borderColor: `${highlight.hex}60`,
+                          color: highlight.hex,
+                          backgroundColor: `${highlight.hex}18`,
+                        }
+                      : undefined
+                  }
+                >
+                  <MoveHorizontal className="w-3.5 h-3.5" />
+                  <span className="mt-0.5">Drift</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ fadingZoomEntrance: settings.fadingZoomEntrance === false ? true : false })}
+                  aria-label="Toggle Fading Zoom Entrance"
+                  className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-mono transition-all cursor-pointer ${
+                    settings.fadingZoomEntrance !== false
+                      ? 'font-bold'
+                      : `${theme.borderClass} ${theme.textMuted} opacity-80 hover:opacity-100`
+                  }`}
+                  style={
+                    settings.fadingZoomEntrance !== false
+                      ? {
+                          borderColor: `${highlight.hex}60`,
+                          color: highlight.hex,
+                          backgroundColor: `${highlight.hex}18`,
+                        }
+                      : undefined
+                  }
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span className="mt-0.5">Zoom</span>
+                </button>
+              </div>
+
+              {onSwitchToFlow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickControlsOpen(false);
+                    onSwitchToFlow();
+                  }}
+                  aria-label="Switch to Flow Mode"
+                  className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border ${theme.borderClass} ${theme.textPrimary} hover:${theme.accentSurface} text-[11px] font-semibold transition-colors cursor-pointer`}
+                >
+                  <AlignLeft className="w-3.5 h-3.5 text-red-500" />
+                  <span>Switch to Flow Mode</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right Edge Vertical Action Bar for RSVP Mode */}
+      {/* Right Edge Vertical Action Bar for RSVP Mode (wide & tall viewports only so it never overlaps the word or controls) */}
       <aside 
         id="rsvp-right-edge-toolbar"
         aria-label="RSVP quick controls"
-        className={`fixed right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 p-1.5 rounded-2xl border ${theme.borderClass} ${theme.cardBgClass} backdrop-blur-md shadow-2xl transition-opacity duration-500 ease-out max-h-[calc(100vh-80px)] overflow-y-auto select-none ${
+        className={`hidden xl:flex [@media(max-height:560px)]:hidden fixed right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-2xl border ${theme.borderClass} ${theme.cardBgClass} backdrop-blur-md shadow-2xl transition-opacity duration-500 ease-out max-h-[calc(100vh-80px)] overflow-y-auto select-none ${
           isIdle ? 'opacity-0' : 'opacity-100'
         }`}
       >
@@ -698,7 +897,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
       </aside>
 
       {/* Main Center Reading Stage */}
-      <div className="relative my-auto py-12 sm:py-20 flex flex-col items-center justify-center min-h-[300px] sm:min-h-[380px]">
+      <div className="relative flex-1 min-h-[68px] py-2 sm:py-4 lg:py-8 [@media(max-height:500px)]:min-h-[52px] [@media(max-height:500px)]:py-1 flex flex-col items-center justify-center w-full">
         {/* Subtle Background Glow Focus Halo */}
         <div 
           className="absolute inset-0 max-w-lg mx-auto rounded-full blur-3xl pointer-events-none opacity-10 transition-colors"
@@ -707,7 +906,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
 
         {/* Reticle Guides (Top & Bottom Center Markers) */}
         {settings.showReticleGuides && (
-          <div className="w-full max-w-xl flex flex-col items-center pointer-events-none mb-4">
+          <div className="w-full max-w-xl flex flex-col items-center pointer-events-none mb-2 sm:mb-4 [@media(max-height:500px)]:mb-1">
             <div className="w-full flex items-center justify-between px-4">
               <div className={`h-[1px] flex-1 ${theme.borderClass} border-t`} />
               <div 
@@ -717,7 +916,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
                 }}
               >
                 <div 
-                  className="w-1 h-3.5 rounded-full"
+                  className="w-1 h-2.5 sm:h-3.5 [@media(max-height:500px)]:h-2 rounded-full"
                   style={{ backgroundColor: highlight.hex }}
                 />
               </div>
@@ -799,7 +998,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
 
         {/* Reticle Guides (Bottom Center Marker) */}
         {settings.showReticleGuides && !hasFinished && (
-          <div className="w-full max-w-xl flex flex-col items-center pointer-events-none mt-4">
+          <div className="w-full max-w-xl flex flex-col items-center pointer-events-none mt-2 sm:mt-4 [@media(max-height:500px)]:mt-1">
             <div className="w-full flex items-center justify-between px-4">
               <div className={`h-[1px] flex-1 ${theme.borderClass} border-t`} />
               <div 
@@ -809,7 +1008,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
                 }}
               >
                 <div 
-                  className="w-1 h-3.5 rounded-full"
+                  className="w-1 h-2.5 sm:h-3.5 [@media(max-height:500px)]:h-2 rounded-full"
                   style={{ backgroundColor: highlight.hex }}
                 />
               </div>
@@ -821,7 +1020,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
 
       {/* Playback Controls & Timeline Bar */}
       <div 
-        className={`w-full rounded-2xl border ${theme.borderClass} ${theme.cardBgClass} p-4 sm:p-5 shadow-lg transition-opacity duration-700 ease-out shrink-0 z-20 select-none ${
+        className={`w-full rounded-2xl border ${theme.borderClass} ${theme.cardBgClass} p-2.5 sm:p-4 lg:p-5 [@media(max-height:500px)]:p-2 shadow-lg transition-opacity duration-700 ease-out shrink-0 z-20 select-none ${
           isIdle ? 'opacity-0' : 'opacity-100'
         }`}
       >
@@ -873,7 +1072,7 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
         )}
 
         {/* Timeline Scrubber / Reading Complexity Heatmap */}
-        <div className="mb-4">
+        <div className="mb-2 sm:mb-4 [@media(max-height:500px)]:mb-1.5">
           {settings.showHeatmapProgress !== false && heatmapData ? (
             <ReadingHeatmapProgress
               words={words}
@@ -918,49 +1117,47 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
         </div>
 
         {/* Action Controls Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Restart & Step Rewind */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              id="rsvp-restart-btn"
-              type="button"
-              onClick={onRestart}
-              title="Restart from beginning (Shift + R)"
-              aria-label="Restart"
-              className={`p-2.5 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
+        <div className="grid grid-cols-[auto_auto_auto_auto_auto] sm:flex items-center justify-center sm:justify-between gap-x-1.5 gap-y-2 sm:gap-2">
+          <button
+            id="rsvp-restart-btn"
+            type="button"
+            onClick={onRestart}
+            title="Restart from beginning (Shift + R)"
+            aria-label="Restart"
+            className={`row-start-2 col-start-2 justify-self-center sm:row-auto sm:col-auto sm:order-1 p-2 sm:p-2.5 [@media(max-height:500px)]:p-2 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
 
-            <button
-              id="rsvp-rewind-10-btn"
-              type="button"
-              onClick={() => handleJump(-10)}
-              title="Back 10 words (Left Arrow)"
-              aria-label="Back 10 words"
-              className={`flex items-center gap-1 px-3 py-2 rounded-xl border ${theme.borderClass} ${theme.textPrimary} hover:${theme.accentSurface} text-xs font-semibold transition-colors`}
-            >
-              <Rewind className="w-3.5 h-3.5" />
-              <span>-10</span>
-            </button>
+          <button
+            id="rsvp-rewind-10-btn"
+            type="button"
+            onClick={() => handleJump(-10)}
+            title="Back 10 words (Left Arrow)"
+            aria-label="Back 10 words"
+            className={`row-start-1 col-start-1 sm:row-auto sm:col-auto sm:order-2 flex items-center gap-1 px-2 sm:px-3 py-2 [@media(max-height:500px)]:py-1.5 rounded-xl border ${theme.borderClass} ${theme.textPrimary} hover:${theme.accentSurface} text-xs font-semibold transition-colors`}
+          >
+            <Rewind className="w-3.5 h-3.5" />
+            <span>-10</span>
+          </button>
 
-            <button
-              id="rsvp-prev-word-btn"
-              type="button"
-              onClick={() => handleJump(-1)}
-              title="Previous Word (Shift + Left Arrow)"
-              aria-label="Previous Word"
-              className={`p-2.5 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            id="rsvp-prev-word-btn"
+            type="button"
+            onClick={() => handleJump(-1)}
+            title="Previous Word (Shift + Left Arrow)"
+            aria-label="Previous Word"
+            className={`row-start-1 col-start-2 sm:row-auto sm:col-auto sm:order-3 p-2 sm:p-2.5 [@media(max-height:500px)]:p-2 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
 
           {/* Master Play / Pause Button (Metallic Shader UI) */}
           <MetallicButton
             id="rsvp-play-pause-btn"
             viewMode="icon"
             isPlaying={isPlaying}
+            className="row-start-1 col-start-3 mx-1 sm:mx-auto sm:row-auto sm:col-auto sm:order-4 shrink-0"
             onPointerDown={() => {
               if (!isPlaying || isAutoPaused) {
                 setHasFinished(false);
@@ -975,68 +1172,64 @@ export const RSVPReader: React.FC<RSVPReaderProps> = ({
             title={isPlaying ? 'Pause reading (Space)' : (currentIndex >= effectiveTotalWords - 1 ? 'Read Again (Space)' : 'Play reading (Space)')}
           />
 
+          <button
+            id="rsvp-next-word-btn"
+            type="button"
+            onClick={() => handleJump(1)}
+            title="Next Word (Shift + Right Arrow)"
+            aria-label="Next Word"
+            className={`row-start-1 col-start-4 sm:row-auto sm:col-auto sm:order-5 p-2 sm:p-2.5 [@media(max-height:500px)]:p-2 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
 
-          {/* Forward & Audio Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              id="rsvp-next-word-btn"
-              type="button"
-              onClick={() => handleJump(1)}
-              title="Next Word (Shift + Right Arrow)"
-              aria-label="Next Word"
-              className={`p-2.5 rounded-xl border ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors`}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+          <button
+            id="rsvp-forward-10-btn"
+            type="button"
+            onClick={() => handleJump(10)}
+            title="Forward 10 words (Right Arrow)"
+            aria-label="Forward 10 words"
+            className={`row-start-1 col-start-5 sm:row-auto sm:col-auto sm:order-6 flex items-center gap-1 px-2 sm:px-3 py-2 [@media(max-height:500px)]:py-1.5 rounded-xl border ${theme.borderClass} ${theme.textPrimary} hover:${theme.accentSurface} text-xs font-semibold transition-colors`}
+          >
+            <span>+10</span>
+            <FastForward className="w-3.5 h-3.5" />
+          </button>
 
-            <button
-              id="rsvp-forward-10-btn"
-              type="button"
-              onClick={() => handleJump(10)}
-              title="Forward 10 words (Right Arrow)"
-              aria-label="Forward 10 words"
-              className={`flex items-center gap-1 px-3 py-2 rounded-xl border ${theme.borderClass} ${theme.textPrimary} hover:${theme.accentSurface} text-xs font-semibold transition-colors`}
-            >
-              <span>+10</span>
-              <FastForward className="w-3.5 h-3.5" />
-            </button>
+          {/* Audio Metronome Toggle */}
+          <button
+            id="rsvp-metronome-toggle"
+            type="button"
+            onClick={() => onUpdateSettings({ metronomeSound: !settings.metronomeSound })}
+            title={settings.metronomeSound ? 'Metronome sound enabled (Click to mute)' : 'Enable rhythmic focus metronome (S)'}
+            aria-label="Toggle Metronome"
+            className={`row-start-2 col-start-3 justify-self-center sm:row-auto sm:col-auto sm:order-7 p-2 sm:p-2.5 [@media(max-height:500px)]:p-2 rounded-xl border transition-all ${
+              settings.metronomeSound
+                ? 'border-amber-500 bg-amber-500/15 text-amber-400 font-bold shadow-xs'
+                : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
+            }`}
+          >
+            {settings.metronomeSound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
 
-            {/* Audio Metronome Toggle */}
-            <button
-              id="rsvp-metronome-toggle"
-              type="button"
-              onClick={() => onUpdateSettings({ metronomeSound: !settings.metronomeSound })}
-              title={settings.metronomeSound ? 'Metronome sound enabled (Click to mute)' : 'Enable rhythmic focus metronome (S)'}
-              aria-label="Toggle Metronome"
-              className={`p-2.5 rounded-xl border transition-all ${
-                settings.metronomeSound
-                  ? 'border-amber-500 bg-amber-500/15 text-amber-400 font-bold shadow-xs'
-                  : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
-              }`}
-            >
-              {settings.metronomeSound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            </button>
-
-            {/* Voice-Over Narration Toggle */}
-            <button
-              id="rsvp-voice-narration-toggle"
-              type="button"
-              onClick={() => onUpdateSettings({ speechNarration: !settings.speechNarration })}
-              title={settings.speechNarration ? 'Voice-Over Narration is ON (Click to turn off)' : 'Enable Voice-Over Audio Narration (V)'}
-              aria-label="Toggle Voice-Over Narration"
-              className={`p-2.5 rounded-xl border transition-all ${
-                settings.speechNarration
-                  ? 'border-red-500 bg-red-500/15 text-red-400 font-bold shadow-xs ring-1 ring-red-500/30'
-                  : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
-              }`}
-            >
-              <Headphones className="w-4 h-4" />
-            </button>
-          </div>
+          {/* Voice-Over Narration Toggle */}
+          <button
+            id="rsvp-voice-narration-toggle"
+            type="button"
+            onClick={() => onUpdateSettings({ speechNarration: !settings.speechNarration })}
+            title={settings.speechNarration ? 'Voice-Over Narration is ON (Click to turn off)' : 'Enable Voice-Over Audio Narration (V)'}
+            aria-label="Toggle Voice-Over Narration"
+            className={`row-start-2 col-start-4 justify-self-center sm:row-auto sm:col-auto sm:order-8 p-2 sm:p-2.5 [@media(max-height:500px)]:p-2 rounded-xl border transition-all ${
+              settings.speechNarration
+                ? 'border-red-500 bg-red-500/15 text-red-400 font-bold shadow-xs ring-1 ring-red-500/30'
+                : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
+            }`}
+          >
+            <Headphones className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Speed Slider Toggle (Merged Speed Controller matching reference design) */}
-        <div className={`mt-3 pt-3 border-t ${theme.borderClass}`}>
+        <div className={`mt-2 sm:mt-3 [@media(max-height:500px)]:mt-1.5 pt-2 sm:pt-3 [@media(max-height:500px)]:pt-1.5 border-t ${theme.borderClass}`}>
           <SpeedSliderToggle
             wpm={settings.wpm}
             onWpmChange={(wpm) => onUpdateSettings({ wpm })}

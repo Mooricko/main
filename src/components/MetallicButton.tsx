@@ -967,7 +967,7 @@ export function MetallicButton({
       </div>
 
       {showShortcutHint && (
-        <span className="text-[10px] uppercase font-mono tracking-widest text-neutral-400 select-none opacity-60 hover:opacity-100 transition-opacity mt-1">
+        <span className="hidden sm:inline [@media(max-height:500px)]:hidden text-[10px] uppercase font-mono tracking-widest text-neutral-400 select-none opacity-60 hover:opacity-100 transition-opacity mt-1">
           Space
         </span>
       )}

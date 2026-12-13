@@ -3,6 +3,7 @@ import { SavedDocument, ReaderDocument, ReaderDocumentHandle } from '../types';
 import { SAMPLE_TEXTS } from '../data/sampleTexts';
 import { classifyDocumentSize } from '../services/structure/documentSizeClassifier';
 import { safeStorage } from '../utils/safeStorage';
+import { extractSuggestedTitle } from '../utils/normalizeText';
 import {
   documentStorageService,
   formatDocumentSaveErrorMessage,
@@ -181,7 +182,8 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
       }
     ): Promise<boolean> => {
       const validText = text && text.trim() ? text : SAMPLE_TEXTS[0].text;
-      const validTitle = title || 'Custom Reading';
+      const validTitle =
+        title?.trim() || extractSuggestedTitle(validText, 'Custom Reading');
       const docId = existingId || createUniqueDocumentId('doc');
       const excerpt = options?.excerpt || buildHistoryExcerpt(validText);
 
@@ -269,7 +271,11 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
 
   const handleImportDocument = useCallback(
     (doc: ReaderDocument) => {
-      const title = doc.title || doc.fileName || 'Imported Reading';
+      const cleanFileName = doc.fileName ? doc.fileName.replace(/\.[^/.]+$/, '').trim() : '';
+      const title =
+        doc.title?.trim() ||
+        cleanFileName ||
+        extractSuggestedTitle(doc.content, 'Imported Reading');
       handleApplyText(doc.content, title, doc.id, {
         sourceType: doc.sourceType,
         sourceUrl: doc.sourceUrl,

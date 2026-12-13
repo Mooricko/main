@@ -127,12 +127,12 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
       className={`relative select-none ${isDocked ? 'w-full px-3 py-1.5 backdrop-blur-md' : 'w-full'} ${className}`}
     >
       {/* Top Header Row for Scrubber Info */}
-      <div className="flex items-center justify-between text-xs font-mono font-medium mb-1.5 px-0.5">
-        <div className="flex items-center gap-2">
-          <span className={theme.textMuted}>
+      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs font-mono font-medium mb-1 sm:mb-1.5 [@media(max-height:500px)]:mb-0.5 px-0.5">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span className={`${theme.textMuted} whitespace-nowrap`}>
             Word <strong className={theme.textPrimary}>{currentIndex + 1}</strong> of {totalWords}
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800/60 border border-slate-700/60 text-slate-300">
+          <span className="hidden min-[380px]:inline-block text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800/60 border border-slate-700/60 text-slate-300 whitespace-nowrap">
             {formattedTotalDwell} read
           </span>
           {onOpenStatsModal && (
@@ -140,7 +140,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
               id="open-stats-from-heatmap-btn"
               type="button"
               onClick={onOpenStatsModal}
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer whitespace-nowrap"
               title="Open Reading Statistics Modal (WPM over time, words read, sessions)"
             >
               <Activity className="w-2.5 h-2.5" />
@@ -151,7 +151,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
             <button
               type="button"
               onClick={() => setShowComplexDrawer((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-colors"
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-colors whitespace-nowrap"
               title="Click to view identified complex sections"
             >
               <Flame className="w-3 h-3 text-red-400 fill-red-400/50" />
@@ -161,7 +161,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 shrink-0">
           {/* Subtle Heatmap Scale Legend */}
           <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-slate-400 font-sans" title="Heatmap Color Scale: Green (Fast/Skimmed) to Red (High Dwell / Complex)">
             <span className="text-emerald-400">Fast</span>
@@ -169,7 +169,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
             <span className="text-red-400">Complex</span>
           </div>
 
-          <span className={`font-bold ${theme.textPrimary}`}>
+          <span className={`font-bold ${theme.textPrimary} tabular-nums`}>
             {progressPercent}%
           </span>
         </div>
@@ -199,7 +199,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
             onIndexChange(Math.max(0, currentIndex - (e.shiftKey ? 20 : 5)));
           }
         }}
-        className="relative w-full h-4 sm:h-5 rounded-lg cursor-pointer touch-none group flex items-center focus:outline-none focus:ring-2 focus:ring-red-500/50"
+        className="relative w-full h-3.5 sm:h-5 [@media(max-height:500px)]:h-3.5 rounded-lg cursor-pointer touch-none group flex items-center focus:outline-none focus:ring-2 focus:ring-red-500/50"
       >
         {/* Base Background Track */}
         <div className="absolute inset-x-0 h-2 sm:h-2.5 rounded-full bg-slate-800/80 border border-slate-700/50 overflow-hidden shadow-inner" />

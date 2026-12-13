@@ -453,6 +453,9 @@ function ReaderAppShell() {
           onUpdateSettings={updateSettings}
           viewMode={viewMode}
           onToggleViewMode={(mode) => dispatch({ type: 'SET_VIEW_MODE', viewMode: mode })}
+          onOpenTextInput={() =>
+            dispatch({ type: 'SET_SIDEBAR_OPEN', open: true, tab: 'input' })
+          }
           onOpenSidebar={() =>
             dispatch({ type: 'SET_SIDEBAR_OPEN', open: true, tab: 'overview' })
           }
@@ -580,6 +583,7 @@ function ReaderAppShell() {
         initialDroppedText={importCapture.pendingDroppedText}
         onClearDroppedText={importCapture.clearDroppedText}
         isWindowDragging={importCapture.isWindowDragging}
+        isFullscreen={isFullscreen}
         settings={settings}
         isIdle={isIdle}
       />

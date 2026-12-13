@@ -18,6 +18,9 @@ export interface RSVPWordDisplayProps {
   onIndexChange?: (index: number) => void;
 }
 
+const MIN_AUTO_FIT_FONT_PX = 16;
+const HORIZONTAL_SAFE_PADDING_PX = 16;
+
 export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
   currentWord,
   currentIndex,
@@ -32,9 +35,33 @@ export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
   onIndexChange,
 }) => {
   // Refs for standard RSVP display
+  const containerRef = useRef<HTMLDivElement>(null);
   const standardWordRef = useRef<HTMLDivElement>(null);
   const standardHighlightRef = useRef<HTMLSpanElement>(null);
   const [standardOffset, setStandardOffset] = useState<number>(0);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  // Track container width resizes (viewport rotation, narrow mobile, sidebar changes)
+  useLayoutEffect(() => {
+    const containerEl = containerRef.current;
+    if (!containerEl) return;
+
+    const updateWidth = () => {
+      const nextWidth = containerEl.clientWidth;
+      setContainerWidth((prev) => (prev !== nextWidth ? nextWidth : prev));
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(containerEl);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
 
   // Helper to compute middle offset for highlighted letters relative to word center
   const computeMiddleOffset = (wordEl: HTMLElement | null, hlEl: HTMLElement | null): number => {
@@ -51,22 +78,54 @@ export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
     return wordCenter - hlCenter;
   };
 
-  // Synchronously compute and apply the middle offset before browser paints
+  // Synchronously fit oversized words inside the available width AND clamp optical center offset
+  // so no part of the word clips horizontally on narrow (320px/390px) or short (844x390) viewports.
   useLayoutEffect(() => {
+    const containerEl = containerRef.current;
     const wordEl = standardWordRef.current;
     const hlEl = standardHighlightRef.current;
 
-    const offset = settings.opticalCenterLock ? computeMiddleOffset(wordEl, hlEl) : 0;
-    setStandardOffset(offset);
+    if (!wordEl) return;
 
-    if (wordEl) {
-      wordEl.style.setProperty('--rsvp-offset', offset !== 0 ? `translateX(${offset}px)` : 'translateX(0px)');
-      wordEl.style.transform = offset !== 0 ? `translateX(${offset}px)` : 'translateX(0px)';
+    // Reset inline font-size override before measuring against container base size
+    wordEl.style.fontSize = '';
+
+    const availableWidth = containerEl
+      ? Math.max(120, containerEl.clientWidth - HORIZONTAL_SAFE_PADDING_PX)
+      : 0;
+
+    if (availableWidth > 0) {
+      const measuredWidth = wordEl.scrollWidth || wordEl.getBoundingClientRect().width;
+      if (measuredWidth > availableWidth) {
+        const computedPx = parseFloat(window.getComputedStyle(wordEl).fontSize) || settings.fontSize;
+        const fittedPx = Math.max(
+          MIN_AUTO_FIT_FONT_PX,
+          Math.floor(computedPx * (availableWidth / measuredWidth) * 0.98)
+        );
+        wordEl.style.fontSize = `${fittedPx}px`;
+      }
     }
+
+    const rawOffset = settings.opticalCenterLock ? computeMiddleOffset(wordEl, hlEl) : 0;
+
+    let clampedOffset = rawOffset;
+    if (availableWidth > 0) {
+      const finalWordWidth = wordEl.scrollWidth || wordEl.getBoundingClientRect().width;
+      const maxShift = Math.max(0, (availableWidth - finalWordWidth) / 2);
+      clampedOffset = Math.max(-maxShift, Math.min(maxShift, rawOffset));
+    }
+
+    setStandardOffset(clampedOffset);
+
+    const offsetTransform = clampedOffset !== 0 ? `translateX(${clampedOffset}px)` : 'translateX(0px)';
+    wordEl.style.setProperty('--rsvp-offset', offsetTransform);
+    wordEl.style.transform = offsetTransform;
   }, [
     currentIndex,
+    containerWidth,
     settings.opticalCenterLock,
     settings.fontSize,
+    settings.fontFamily,
     settings.letterSpacing,
     settings.letterSpacingPreset,
     currentWord.original,
@@ -108,12 +167,13 @@ export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
   // Standard RSVP Mode (Comfortable CSS Fade-In Animation)
   return (
     <div
+      ref={containerRef}
       id="rsvp-word-display"
-      className={`relative w-full flex items-baseline justify-center tracking-normal overflow-visible ${
+      className={`relative w-full max-w-full px-2 flex items-baseline justify-center tracking-normal overflow-visible ${
         currentWord.isRtl && settings.fontFamily !== 'vazirmatn' ? 'font-vazirmatn' : font.className
       }`}
       style={{
-        fontSize: `${settings.fontSize}px`,
+        fontSize: `min(${settings.fontSize}px, 11.5vw, 13.5vh)`,
         lineHeight: 1.2,
         letterSpacing: `${resolveLetterSpacingEm(settings)}em`,
       }}

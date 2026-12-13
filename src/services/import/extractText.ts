@@ -55,17 +55,20 @@ export async function processUniversalInput(
       onProgress?.(5, 'Detecting input format...');
 
       const detectedType = options?.forcedType || detectInputType(input);
+      const explicitTitle = options?.title?.trim() || undefined;
 
       switch (detectedType) {
         case 'pdf': {
           onProgress?.(15, 'Reading PDF file...');
-          return await extractPdf(input as File | Blob, options?.fileName, onProgress);
+          const doc = await extractPdf(input as File | Blob, options?.fileName, onProgress);
+          if (explicitTitle) doc.title = explicitTitle;
+          return doc;
         }
 
         case 'markdown': {
           onProgress?.(20, 'Parsing Markdown structure...');
           const doc = await extractMarkdown(input, options?.fileName);
-          if (options?.title) doc.title = options.title;
+          if (explicitTitle) doc.title = explicitTitle;
           onProgress?.(100, 'Ready');
           return doc;
         }
@@ -73,7 +76,7 @@ export async function processUniversalInput(
         case 'txt': {
           onProgress?.(20, 'Reading text document...');
           const doc = await extractTxt(input, options?.fileName);
-          if (options?.title) doc.title = options.title;
+          if (explicitTitle) doc.title = explicitTitle;
           onProgress?.(100, 'Ready');
           return doc;
         }
@@ -83,9 +86,11 @@ export async function processUniversalInput(
           if (!urlStr) {
             throw new Error('Invalid URL provided.');
           }
-          return await extractUrl(urlStr, onProgress, undefined, {
+          const doc = await extractUrl(urlStr, onProgress, undefined, {
             approvedProxy: options?.approvedProxy,
           });
+          if (explicitTitle) doc.title = explicitTitle;
+          return doc;
         }
 
         case 'text':
@@ -104,18 +109,22 @@ export async function processUniversalInput(
 
           // Check if it's a single URL before parsing as markdown
           if (isUrlString(rawText.trim())) {
-            return await extractUrl(rawText.trim(), onProgress, undefined, {
+            const doc = await extractUrl(rawText.trim(), onProgress, undefined, {
               approvedProxy: options?.approvedProxy,
             });
+            if (explicitTitle) doc.title = explicitTitle;
+            return doc;
           }
 
           // Check if it's actually Markdown disguised as plain text
           if (isMarkdownString(rawText)) {
-            return await extractMarkdown(rawText, options?.fileName);
+            const doc = await extractMarkdown(rawText, options?.fileName);
+            if (explicitTitle) doc.title = explicitTitle;
+            return doc;
           }
 
           const normalized = normalizeText(rawText);
-          const title = options?.title || extractSuggestedTitle(normalized, 'Pasted Reading');
+          const title = explicitTitle || extractSuggestedTitle(normalized, 'Pasted Reading');
           const wordCount = countWords(normalized);
           const direction = detectTextDirection(normalized);
 

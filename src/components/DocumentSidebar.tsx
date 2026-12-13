@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  X, 
   Layers, 
-  Sparkles, 
+  FilePlus2,
   Play, 
   RotateCcw, 
   ArrowRight,
   PanelLeftClose,
-  PanelLeftOpen,
-  FileText,
-  Search,
   BookOpen,
   History,
   Trash2
@@ -98,6 +94,7 @@ interface DocumentSidebarProps {
   initialDroppedText?: string | null;
   onClearDroppedText?: () => void;
   isWindowDragging?: boolean;
+  isFullscreen?: boolean;
 
   // General Props
   settings: ReaderSettings;
@@ -132,6 +129,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
   initialDroppedText,
   onClearDroppedText,
   isWindowDragging = false,
+  isFullscreen = false,
   settings,
   isIdle = false,
 }) => {
@@ -325,22 +323,24 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
 
   return (
     <>
-      {/* 1. Left Edge Collapsed Toggle Tab */}
-      {!isOpen && (
+      {/* 1. Fullscreen-only Left Edge Toggle Tab (Header shows the visible Open text button otherwise) */}
+      {isFullscreen && !isOpen && (
         <button
           id="sidebar-toggle-btn"
           type="button"
-          onClick={() => onOpen('overview')}
-          title="Open Sources & Text Input Hub"
-          aria-label="Open Sources & Text Input Hub"
-          className={`fixed left-0 top-20 -mt-[7px] z-30 flex items-center gap-2 pl-2.5 pr-3 py-2 rounded-r-xl border-y border-r ${theme.borderClass} ${theme.cardBgClass} ${theme.textPrimary} shadow-xl hover:translate-x-1 active:translate-x-0 transition-all duration-300 backdrop-blur-md group select-none ${
+          onClick={() => onOpen('input')}
+          title="Open text (Ctrl/Cmd + O)"
+          aria-label="Open text"
+          className={`fixed left-0 top-4 z-30 flex items-center gap-1.5 pl-2.5 pr-3 py-1.5 rounded-r-xl border-y border-r ${theme.borderClass} ${theme.cardBgClass} ${theme.textPrimary} shadow-xl hover:translate-x-1 active:translate-x-0 transition-all duration-300 backdrop-blur-md group select-none ${
             isIdle ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="flex items-center gap-1.5">
-            <PanelLeftOpen className="w-4 h-4 text-red-500 group-hover:scale-110 transition-transform" />
-            <span className="text-xs font-semibold hidden md:inline">Sources</span>
-          </div>
+          <FilePlus2
+            className="w-3.5 h-3.5 shrink-0 group-hover:scale-110 transition-transform"
+            style={{ color: highlight.hex }}
+            aria-hidden="true"
+          />
+          <span className="text-xs font-semibold whitespace-nowrap">Open text</span>
         </button>
       )}
 
@@ -372,18 +372,20 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
         <div className={`flex items-center justify-between px-5 py-3.5 border-b ${theme.borderClass} shrink-0`}>
           <div className="flex items-center gap-2.5 min-w-0 pr-2">
             <div className="p-2 rounded-xl bg-red-500/10 text-red-500 border border-red-500/20 shrink-0">
-              {activeTab === 'overview' ? (
-                <Layers className="w-4 h-4" />
+              {activeTab === 'input' ? (
+                <FilePlus2 className="w-4 h-4" />
               ) : (
-                <Sparkles className="w-4 h-4" />
+                <Layers className="w-4 h-4" />
               )}
             </div>
             <div className="min-w-0">
               <h2 id="document-sidebar-title" className={`text-sm sm:text-base font-bold ${theme.textPrimary} truncate flex items-center gap-2`}>
-                <span>Document & Library Hub</span>
+                <span>{activeTab === 'input' ? 'Open text' : 'Contents & Library'}</span>
               </h2>
               <p className={`text-xs ${theme.textMuted} truncate`}>
-                {displayTitle}
+                {activeTab === 'input'
+                  ? 'Paste text, open a file, import a link, or try a sample'
+                  : displayTitle}
               </p>
             </div>
           </div>
@@ -400,8 +402,23 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
           </button>
         </div>
 
-        {/* Tab Switcher: Merged 'Content & Overview' and 'Universal Text Input Hub' */}
+        {/* Tab Switcher: Open text & Contents & Library */}
         <div className={`flex items-center p-2 border-b ${theme.borderClass} bg-black/20 gap-2 shrink-0 select-none`}>
+          <button
+            id="sidebar-tab-input-btn"
+            type="button"
+            onClick={() => onTabChange('input')}
+            aria-selected={activeTab === 'input'}
+            className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'input'
+                ? `${highlight.bgBadge} border shadow-xs`
+                : `${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
+            }`}
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            <span>Open text</span>
+          </button>
+
           <button
             id="sidebar-tab-overview-btn"
             type="button"
@@ -414,27 +431,12 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Content & Overview</span>
+            <span>Contents &amp; Library</span>
             {chapters.length > 0 && (
               <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded-full bg-black/30 font-mono">
                 {chapters.length} ch
               </span>
             )}
-          </button>
-
-          <button
-            id="sidebar-tab-input-btn"
-            type="button"
-            onClick={() => onTabChange('input')}
-            aria-selected={activeTab === 'input'}
-            className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'input'
-                ? `${highlight.bgBadge} border shadow-xs`
-                : `${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Universal Input Hub</span>
           </button>
         </div>
 
@@ -637,18 +639,19 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
               </div>
               <div className="grid grid-cols-1 gap-2.5">
                 {SAMPLE_TEXTS.map((sample) => (
-                  <div
+                  <button
                     key={sample.id}
+                    type="button"
                     onClick={() => handleSelectSample(sample)}
-                    className="group p-3.5 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all cursor-pointer flex flex-col justify-between"
+                    className="group w-full text-left p-3.5 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
+                    <div className="w-full">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
                         <span className="text-xs font-semibold text-slate-200 group-hover:text-red-400 transition-colors">
                           {sample.title}
                         </span>
                         {sample.category && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium shrink-0">
                             {sample.category}
                           </span>
                         )}
@@ -657,13 +660,13 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                         {sample.text}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-800/60 text-[11px] text-slate-500">
+                    <div className="w-full flex items-center justify-between mt-2.5 pt-2 border-t border-slate-800/60 text-[11px] text-slate-500">
                       <span>{sample.wordCount} words</span>
                       <span className="text-red-400 font-medium group-hover:underline">
-                        Load & Read →
+                        Load &amp; Read →
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -743,13 +746,18 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
         </div>
       )}
 
-          {/* TAB 2: Universal Text Input Hub */}
+          {/* TAB 2: Open text */}
           {activeTab === 'input' && (
             <div className="p-4 sm:p-5">
               <InputHub
                 currentText={currentText}
                 currentTitle={currentTitle}
                 onImportDocument={handleImportDocFromHub}
+                onSelectSample={handleSelectSample}
+                onOpenSamples={() => {
+                  onTabChange('overview');
+                  setOverviewSubTab('samples');
+                }}
                 savedDocuments={savedDocuments}
                 onDeleteDocument={onDeleteDocument}
                 settings={settings}
