@@ -1,7 +1,7 @@
 import React, { useRef, useLayoutEffect, useEffect, useMemo, useCallback } from 'react';
 import { gsap } from 'gsap';
 import { HighlightedWordParts, ReaderSettings } from '../types';
-import { ThemeConfig } from '../utils/themeStyles';
+import { ThemeConfig, resolveHighlightTokensFromHex } from '../utils/themeStyles';
 import { calculateWordDelayMs } from '../utils/textParser';
 
 export interface HorizontalRSVPReelProps {
@@ -259,8 +259,8 @@ export const HorizontalRSVPReel: React.FC<HorizontalRSVPReelProps> = ({
                     : 'font-bold px-[0.5px] transition-colors duration-150'
                 }
                 style={{
-                  color: isCenter ? highlight.hex : undefined,
-                  textShadow: isCenter ? `0 0 16px ${highlight.hex}45` : undefined,
+                  color: isCenter ? resolveHighlightTokensFromHex(highlight.hex, theme).textHex : undefined,
+                  textShadow: isCenter && !theme.isLight ? `0 0 16px ${highlight.hex}45` : undefined,
                 }}
               >
                 {word.highlightedText}

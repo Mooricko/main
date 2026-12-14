@@ -156,17 +156,18 @@ export interface ReadingStatsSummary {
   totalWordsRead: number;
   totalReadingTimeMs: number;
   totalSessionsCount: number;
-  overallAverageWpm: number;
+  overallAverageWpm: number | null;
+  targetWpm?: number;
   currentDocWordsRead: number;
   currentDocDwellMs: number;
-  currentDocAvgWpm: number;
+  currentDocAvgWpm: number | null;
   wpmHistory: WpmHistoryPoint[];
   recentSessions: ReadingSessionRecord[];
   currentSessionSpeedTrend: SessionSpeedProgressPoint[];
   currentSessionWordsRead?: number;
   currentSessionDwellMs?: number;
-  currentSessionAvgWpm?: number;
-  currentSessionPeakWpm?: number;
+  currentSessionAvgWpm?: number | null;
+  currentSessionPeakWpm?: number | null;
   isAutoPaused?: boolean;
   complexityBreakdown: {
     fastWords: number;

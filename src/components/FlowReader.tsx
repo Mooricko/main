@@ -17,7 +17,14 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { HighlightedWordParts, ReaderSettings, ReadingHeatmapData, WarmupStatus } from '../types';
-import { THEME_CONFIGS, HIGHLIGHT_COLORS, FONT_CONFIGS, resolveLetterSpacingEm } from '../utils/themeStyles';
+import {
+  THEME_CONFIGS,
+  HIGHLIGHT_COLORS,
+  FONT_CONFIGS,
+  resolveLetterSpacingEm,
+  getHighlightThemeTokens,
+  getSemanticChipClass,
+} from '../utils/themeStyles';
 import { calculateWordDelayMs } from '../utils/textParser';
 import { analyzeWordSmartPace } from '../utils/smartPacing';
 import { metronome } from '../utils/audioMetronome';
@@ -32,10 +39,12 @@ import { ChapterScrubber, Chapter } from './ChapterScrubber';
 import { classifyFlowBlock, FlowWordItem } from '../utils/flowMarkdown';
 import {
   buildParagraphLayout,
+  collectMeasuredParagraphHeightUpdates,
   computeRevealScrollTop,
   computeScrollTopForParagraph,
   computeVisibleParagraphRange,
   getChunkIndicesForWordRange,
+  MeasuredParagraphSample,
   ParagraphLayoutMetrics,
   RevealScrollMode,
   VisibleParagraphRange,
@@ -140,8 +149,9 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   onResetWarmup,
   onPlayPointerDown,
 }) => {
-  const theme = THEME_CONFIGS[settings.theme];
-  const highlight = HIGHLIGHT_COLORS[settings.highlightColor];
+  const theme = THEME_CONFIGS[settings.theme] || THEME_CONFIGS.midnight;
+  const highlight = HIGHLIGHT_COLORS[settings.highlightColor] || HIGHLIGHT_COLORS.red;
+  const highlightTokens = getHighlightThemeTokens(settings.highlightColor, settings.theme);
   const font = FONT_CONFIGS[settings.fontFamily];
   
   const effectiveTotalWords = customTotalWords !== undefined ? customTotalWords : words.length;
@@ -149,6 +159,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   const activeWordRef = useRef<HTMLSpanElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const paragraphRefs = useRef<{ [key: number]: HTMLDivElement | null }>({});
+  const groupNodeRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Hover tracking for floating highlighter pillow and paragraph focus
@@ -209,6 +220,8 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   });
   const measuredHeightsRef = useRef<Map<number, number>>(new Map());
   const [measuredHeightVersion, setMeasuredHeightVersion] = useState<number>(0);
+  const heightFlushRafRef = useRef<number | null>(null);
+  const pendingScrollTopFlushRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef<boolean>(false);
   const programmaticScrollTimerRef = useRef<number | null>(null);
   const hasUserScrolledRef = useRef<boolean>(false);
@@ -244,6 +257,11 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
         window.clearTimeout(programmaticScrollTimerRef.current);
         programmaticScrollTimerRef.current = null;
       }
+      if (heightFlushRafRef.current !== null) {
+        window.cancelAnimationFrame(heightFlushRafRef.current);
+        heightFlushRafRef.current = null;
+      }
+      pendingScrollTopFlushRef.current = null;
     };
   }, []);
 
@@ -324,7 +342,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
       const nextHeight = Math.max(200, el.clientHeight || 600);
       viewportSizeRef.current = { width: nextWidth, height: nextHeight };
       setViewportSize((prev) =>
-        prev.width === nextWidth && prev.height === nextHeight
+        Math.abs(prev.width - nextWidth) < 2 && Math.abs(prev.height - nextHeight) < 2
           ? prev
           : { width: nextWidth, height: nextHeight }
       );
@@ -699,51 +717,67 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
     settings.highlightStyle,
   ]);
 
-  // Measure rendered paragraph heights and apply upward scroll anchoring to prevent jumps
+  // Measure rendered paragraph heights and apply upward scroll anchoring to prevent jumps.
+  // Reads layoutRef (never depends on `layout`) and coalesces React state updates into rAF
+  // so measurement can never trigger a synchronous nested useLayoutEffect update loop.
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || visibleRange.endIdx <= visibleRange.startIdx) return;
 
-    let changed = false;
-    let scrollAdjustment = 0;
+    const currentLayout = layoutRef.current;
+    const samples: MeasuredParagraphSample[] = [];
 
     for (let idx = visibleRange.startIdx; idx < visibleRange.endIdx; idx++) {
       const group = paragraphGroups[idx];
-      if (!group) continue;
-      const el = paragraphRefs.current[group.paragraphIndex];
+      if (!group || !group.words || group.words.length === 0) continue;
+      const el = groupNodeRefs.current.get(idx) ?? paragraphRefs.current[group.paragraphIndex];
       if (!el) continue;
 
-      const measuredH = Math.round(el.getBoundingClientRect().height);
+      const measuredH = el.offsetHeight || Math.round(el.getBoundingClientRect().height);
       if (measuredH <= 0) continue;
 
-      const prevRecorded = measuredHeightsRef.current.get(idx);
-      if (prevRecorded !== measuredH) {
-        const prevHeightUsed = layout.heights[idx] ?? measuredH;
-        measuredHeightsRef.current.set(idx, measuredH);
-        changed = true;
-
-        // If this paragraph sits strictly above the current viewport, preserve visual scroll position
-        if (layout.offsets[idx] + prevHeightUsed <= scrollTopRef.current + 1) {
-          scrollAdjustment += measuredH - prevHeightUsed;
-        }
-      }
+      samples.push({
+        groupIndex: idx,
+        hasWords: true,
+        measuredHeight: measuredH,
+      });
     }
 
-    if (changed) {
-      if (scrollAdjustment !== 0 && !pendingScrollTargetRef.current) {
-        markProgrammaticScroll(80);
-        const adjustedTop = Math.max(0, container.scrollTop + scrollAdjustment);
-        container.scrollTop = adjustedTop;
-        scrollTopRef.current = adjustedTop;
-        setScrollTop(adjustedTop);
-      }
-      setMeasuredHeightVersion((v) => v + 1);
+    if (samples.length === 0) return;
+
+    const { changed, scrollAdjustment } = collectMeasuredParagraphHeightUpdates(
+      samples,
+      measuredHeightsRef.current,
+      currentLayout,
+      scrollTopRef.current
+    );
+
+    if (!changed) return;
+
+    if (scrollAdjustment !== 0 && !pendingScrollTargetRef.current) {
+      markProgrammaticScroll(80);
+      const adjustedTop = Math.max(0, container.scrollTop + scrollAdjustment);
+      container.scrollTop = adjustedTop;
+      scrollTopRef.current = adjustedTop;
+      pendingScrollTopFlushRef.current = adjustedTop;
+    }
+
+    if (heightFlushRafRef.current === null) {
+      heightFlushRafRef.current = window.requestAnimationFrame(() => {
+        heightFlushRafRef.current = null;
+        if (!isMountedRef.current) return;
+        if (pendingScrollTopFlushRef.current !== null) {
+          const nextTop = pendingScrollTopFlushRef.current;
+          pendingScrollTopFlushRef.current = null;
+          setScrollTop(nextTop);
+        }
+        setMeasuredHeightVersion((v) => v + 1);
+      });
     }
   }, [
     visibleRange.startIdx,
     visibleRange.endIdx,
     paragraphGroups,
-    layout,
     scrollChunkVersion,
     settings.flowFontSize,
     settings.lineHeight,
@@ -1399,23 +1433,16 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
           aria-label="Toggle Paragraph Blur Focus"
           className={`flex flex-col items-center justify-center p-2 rounded-xl border text-xs transition-all shadow-xs w-11 cursor-pointer ${
             settings.focusParagraphBlur
-              ? 'font-bold'
+              ? `font-bold ${highlightTokens.badgeClass}`
               : `${theme.borderClass} ${theme.cardBgClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
           }`}
-          style={
-            settings.focusParagraphBlur
-              ? {
-                  borderColor: `${highlight.hex}80`,
-                  color: highlight.hex,
-                  backgroundColor: `${highlight.hex}18`,
-                }
-              : undefined
-          }
         >
           <Focus className="w-4 h-4" />
           <span className="text-[8px] font-semibold mt-0.5">Focus</span>
-          <span className={`text-[8px] px-1 py-0.2 rounded font-mono font-bold mt-0.5 ${
-            settings.focusParagraphBlur ? 'bg-red-500/20 text-red-400' : 'bg-white/10'
+          <span className={`text-[8px] px-1 py-0.2 rounded font-mono font-bold mt-0.5 border ${
+            settings.focusParagraphBlur
+              ? highlightTokens.badgeClass
+              : `${theme.accentSurface} ${theme.borderClass} ${theme.textMuted}`
           }`}>
             {settings.focusParagraphBlur ? 'ON' : 'OFF'}
           </span>
@@ -1430,7 +1457,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
           aria-label="Switch to RSVP Mode"
           className={`flex flex-col items-center justify-center p-2 rounded-xl border ${theme.borderClass} ${theme.cardBgClass} ${theme.textPrimary} hover:${theme.accentSurface} transition-colors shadow-xs w-11 cursor-pointer`}
         >
-          <Eye className="w-4 h-4 text-red-500" />
+          <Eye className="w-4 h-4" style={{ color: highlightTokens.textHex }} />
           <span className="text-[8px] font-semibold mt-0.5">RSVP</span>
         </button>
       </aside>
@@ -1545,7 +1572,9 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
                     className={`${
                       isPast && isPlaying
                         ? 'opacity-70 hover:opacity-100'
-                        : `${theme.textPrimary} hover:text-white hover:bg-white/5`
+                        : `${theme.textPrimary} ${
+                            theme.isLight ? 'hover:bg-slate-200/70' : 'hover:text-white hover:bg-white/10'
+                          }`
                     }`}
                   />
                 );
@@ -1569,12 +1598,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
                     >
                       <div className={`flex items-center gap-2 mb-2 select-none ${isBlockRtl ? 'justify-end' : 'justify-start'}`}>
                         <span 
-                          className="inline-flex items-center gap-1 text-[11px] font-mono font-bold uppercase px-2 py-0.5 rounded-md border tracking-wider shadow-2xs"
-                          style={{
-                            borderColor: `${highlight.hex}60`,
-                            color: highlight.hex,
-                            backgroundColor: `${highlight.hex}14`,
-                          }}
+                          className={`inline-flex items-center gap-1 text-[11px] font-mono font-bold uppercase px-2 py-0.5 rounded-md border tracking-wider shadow-2xs ${highlightTokens.badgeClass}`}
                         >
                           <Hash className="w-3 h-3" />
                           H1
@@ -1878,10 +1902,15 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
 
               return (
                 <div
-                  key={`para-${group.paragraphIndex}`}
+                  key={`para-${group.paragraphIndex}-${globalGroupIdx}`}
                   data-paragraph-index={group.paragraphIndex}
                   ref={(el) => {
                     paragraphRefs.current[group.paragraphIndex] = el;
+                    if (el) {
+                      groupNodeRefs.current.set(globalGroupIdx, el);
+                    } else {
+                      groupNodeRefs.current.delete(globalGroupIdx);
+                    }
                   }}
                   className="flow-root"
                 >
@@ -2012,7 +2041,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
                 aria-pressed={Boolean(settings.metronomeSound)}
                 className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-colors flex items-center justify-center cursor-pointer ${
                   settings.metronomeSound
-                    ? 'border-amber-500 bg-amber-500/15 text-amber-400 font-bold shadow-xs'
+                    ? `${getSemanticChipClass('amber', theme.isLight)} font-bold shadow-xs`
                     : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
                 }`}
               >
@@ -2032,7 +2061,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
                   aria-pressed={isNarrationMuted}
                   className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-colors flex items-center justify-center cursor-pointer ${
                     isNarrationMuted
-                      ? 'border-amber-500/70 bg-amber-500/15 text-amber-400'
+                      ? getSemanticChipClass('amber', theme.isLight)
                       : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
                   }`}
                 >
@@ -2065,7 +2094,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
               aria-pressed={Boolean(settings.speechNarration)}
               className={`min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl border transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 settings.speechNarration
-                  ? 'border-red-500 bg-red-500/15 text-red-400 font-semibold shadow-xs ring-1 ring-red-500/30'
+                  ? `${getSemanticChipClass('red', theme.isLight)} font-semibold shadow-xs ring-1 ring-red-500/30`
                   : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
               }`}
             >

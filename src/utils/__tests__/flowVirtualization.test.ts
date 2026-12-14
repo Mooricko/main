@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildParagraphLayout,
+  collectMeasuredParagraphHeightUpdates,
   computeRevealScrollTop,
   computeScrollTopForParagraph,
   computeVisibleParagraphRange,
@@ -243,4 +244,69 @@ test('computeRevealScrollTop reveals mid-document saved word only when needed', 
   });
   assert.equal(nearBottomWord, 540);
 });
+
+test('collectMeasuredParagraphHeightUpdates skips unhydrated placeholders and prevents 1px jitter loops', () => {
+  const paragraphs = Array.from({ length: 10 }, () => ({ wordCount: 30 }));
+  const measured = new Map<number, number>();
+  const initialLayout = buildParagraphLayout(paragraphs, measured, 22, 1.8, 768);
+
+  // Unhydrated placeholder rows must NEVER be recorded into measured heights
+  const placeholderPass = collectMeasuredParagraphHeightUpdates(
+    [
+      { groupIndex: 0, hasWords: false, measuredHeight: 92 },
+      { groupIndex: 1, hasWords: false, measuredHeight: 110 },
+    ],
+    measured,
+    initialLayout,
+    0
+  );
+  assert.equal(placeholderPass.changed, false);
+  assert.equal(measured.size, 0);
+
+  // First hydrated measurement updates map and stabilizes on subsequent passes
+  const firstPass = collectMeasuredParagraphHeightUpdates(
+    [
+      { groupIndex: 0, hasWords: true, measuredHeight: 120 },
+      { groupIndex: 1, hasWords: true, measuredHeight: 95 },
+    ],
+    measured,
+    initialLayout,
+    0
+  );
+  assert.equal(firstPass.changed, true);
+  assert.equal(firstPass.scrollAdjustment, 0);
+  assert.equal(measured.get(0), 120);
+  assert.equal(measured.get(1), 95);
+
+  const updatedLayout = buildParagraphLayout(paragraphs, measured, 22, 1.8, 768);
+
+  // Subpixel/1px oscillation must not trigger a re-render loop
+  const jitterPass = collectMeasuredParagraphHeightUpdates(
+    [
+      { groupIndex: 0, hasWords: true, measuredHeight: 121 },
+      { groupIndex: 1, hasWords: true, measuredHeight: 94 },
+    ],
+    measured,
+    updatedLayout,
+    0
+  );
+  assert.equal(jitterPass.changed, false);
+  assert.equal(jitterPass.scrollAdjustment, 0);
+  assert.equal(measured.get(0), 120);
+  assert.equal(measured.get(1), 95);
+
+  // Paragraph strictly above scrollTop applies exact upward scroll adjustment once
+  const aboveViewportLayout = buildParagraphLayout(paragraphs, new Map(), 22, 1.8, 768);
+  const measuredAbove = new Map<number, number>();
+  const estH0 = aboveViewportLayout.heights[0];
+  const scrollAnchorPass = collectMeasuredParagraphHeightUpdates(
+    [{ groupIndex: 0, hasWords: true, measuredHeight: estH0 + 40 }],
+    measuredAbove,
+    aboveViewportLayout,
+    estH0 + 200
+  );
+  assert.equal(scrollAnchorPass.changed, true);
+  assert.equal(scrollAnchorPass.scrollAdjustment, 40);
+});
+
 

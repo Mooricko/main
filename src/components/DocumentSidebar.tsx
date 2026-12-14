@@ -21,7 +21,11 @@ import {
   SavedDocument,
   ReaderDocument
 } from '../types';
-import { THEME_CONFIGS, HIGHLIGHT_COLORS } from '../utils/themeStyles';
+import {
+  THEME_CONFIGS,
+  getHighlightThemeTokens,
+  getSemanticChipClass,
+} from '../utils/themeStyles';
 import { 
   classifyDocumentSize, 
   formatSourceAwareSummary, 
@@ -144,7 +148,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
   });
 
   const theme = THEME_CONFIGS[settings.theme] || THEME_CONFIGS.midnight;
-  const highlight = HIGHLIGHT_COLORS[settings.highlightColor] || HIGHLIGHT_COLORS.red;
+  const highlightTokens = getHighlightThemeTokens(settings.highlightColor, settings.theme);
 
   // Resolve current reading position when sidebar opens or word index changes
   useEffect(() => {
@@ -337,7 +341,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
         >
           <FilePlus2
             className="w-3.5 h-3.5 shrink-0 group-hover:scale-110 transition-transform"
-            style={{ color: highlight.hex }}
+            style={{ color: highlightTokens.textHex }}
             aria-hidden="true"
           />
           <span className="text-xs font-semibold whitespace-nowrap">Open text</span>
@@ -371,7 +375,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
         {/* Sidebar Header */}
         <div className={`flex items-center justify-between px-5 py-3.5 border-b ${theme.borderClass} shrink-0`}>
           <div className="flex items-center gap-2.5 min-w-0 pr-2">
-            <div className="p-2 rounded-xl bg-red-500/10 text-red-500 border border-red-500/20 shrink-0">
+            <div className={`p-2 rounded-xl border shrink-0 ${highlightTokens.badgeClass}`}>
               {activeTab === 'input' ? (
                 <FilePlus2 className="w-4 h-4" />
               ) : (
@@ -403,16 +407,16 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
         </div>
 
         {/* Tab Switcher: Open text & Contents & Library */}
-        <div className={`flex items-center p-2 border-b ${theme.borderClass} bg-black/20 gap-2 shrink-0 select-none`}>
+        <div className={`flex items-center p-2 border-b ${theme.borderClass} ${theme.bgClass} gap-2 shrink-0 select-none`}>
           <button
             id="sidebar-tab-input-btn"
             type="button"
             onClick={() => onTabChange('input')}
-            aria-selected={activeTab === 'input'}
+            aria-pressed={activeTab === 'input'}
             className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'input'
-                ? `${highlight.bgBadge} border shadow-xs`
-                : `${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
+                ? `${highlightTokens.badgeClass} border shadow-xs`
+                : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
             }`}
           >
             <FilePlus2 className="w-3.5 h-3.5" />
@@ -423,17 +427,17 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
             id="sidebar-tab-overview-btn"
             type="button"
             onClick={() => onTabChange('overview')}
-            aria-selected={activeTab === 'overview'}
+            aria-pressed={activeTab === 'overview'}
             className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'overview'
-                ? `${highlight.bgBadge} border shadow-xs`
-                : `${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
+                ? `${highlightTokens.badgeClass} border shadow-xs`
+                : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Contents &amp; Library</span>
             {chapters.length > 0 && (
-              <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded-full bg-black/30 font-mono">
+              <span className={`hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded-full border font-mono ${getSemanticChipClass('neutral', theme.isLight)}`}>
                 {chapters.length} ch
               </span>
             )}
@@ -446,18 +450,18 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
           {activeTab === 'overview' && (
             <div className="p-4 sm:p-5 space-y-4">
               {/* Overview Sub-Tabs Switcher */}
-              <div className="flex items-center gap-1.5 p-1 bg-slate-900/80 rounded-xl border border-slate-800 shrink-0">
+              <div className={`flex items-center gap-1.5 p-1 rounded-xl border shrink-0 ${theme.switcherTrackClass}`}>
                 <button
                   type="button"
                   id="overview-subtab-overview-btn"
                   onClick={() => setOverviewSubTab('overview')}
                   className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                     overviewSubTab === 'overview'
-                      ? 'bg-slate-800 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? `${theme.cardBgClass} ${theme.textPrimary} border ${theme.borderClass} shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 text-red-400" />
+                  <Layers className={`w-3.5 h-3.5 ${theme.isLight ? 'text-red-700' : 'text-red-300'}`} />
                   <span>Overview</span>
                 </button>
 
@@ -467,11 +471,11 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                   onClick={() => setOverviewSubTab('samples')}
                   className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                     overviewSubTab === 'samples'
-                      ? 'bg-slate-800 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? `${theme.cardBgClass} ${theme.textPrimary} border ${theme.borderClass} shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                  <BookOpen className={`w-3.5 h-3.5 ${theme.isLight ? 'text-blue-700' : 'text-blue-300'}`} />
                   <span>Sample Library</span>
                 </button>
 
@@ -481,14 +485,14 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                   onClick={() => setOverviewSubTab('history')}
                   className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all relative ${
                     overviewSubTab === 'history'
-                      ? 'bg-slate-800 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? `${theme.cardBgClass} ${theme.textPrimary} border ${theme.borderClass} shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
-                  <History className="w-3.5 h-3.5 text-emerald-400" />
+                  <History className={`w-3.5 h-3.5 ${theme.isLight ? 'text-emerald-700' : 'text-emerald-300'}`} />
                   <span>History</span>
                   {savedDocuments.length > 0 && (
-                    <span className="w-4 h-4 rounded-full bg-slate-700 text-[10px] flex items-center justify-center text-slate-300 font-mono">
+                    <span className={`min-w-4 h-4 px-1 rounded-full border text-[10px] flex items-center justify-center font-mono ${getSemanticChipClass('neutral', theme.isLight)}`}>
                       {savedDocuments.length}
                     </span>
                   )}
@@ -497,14 +501,14 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
 
               {/* Sub-Tab: Active Document Overview */}
               {overviewSubTab === 'overview' && (
-                <div className="space-y-5 divide-y divide-slate-800/60">
+                <div className="space-y-5">
               {/* Document Overview Metadata Header */}
               <div className="space-y-2 pb-2">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase tracking-wider font-semibold ${sizeInfo.badgeColor}`}>
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase tracking-wider font-semibold ${getSemanticChipClass('blue', theme.isLight)}`}>
                     {sizeInfo.label}
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400 uppercase bg-slate-800/60 px-1.5 py-0.5 rounded border border-slate-700/40">
+                  <span className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border ${getSemanticChipClass('neutral', theme.isLight)}`}>
                     {sourceType}
                   </span>
                   <span className={`text-xs ${theme.textMuted} font-mono ml-auto`}>
@@ -516,17 +520,21 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full group p-3.5 mt-2 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-bold transition-all shadow-lg shadow-red-950/40 flex items-center justify-between"
+                  style={{
+                    backgroundColor: highlightTokens.solidBgHex,
+                    color: highlightTokens.solidTextHex,
+                  }}
+                  className="w-full group p-3.5 mt-2 rounded-xl font-bold transition-all shadow-lg hover:brightness-110 flex items-center justify-between cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-black/25 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-black/20 flex items-center justify-center shrink-0">
                       <Play className="w-4 h-4 fill-white" />
                     </div>
                     <div className="text-left min-w-0">
                       <div className="text-sm font-bold truncate">
                         {hasPreviousProgress ? 'Continue Reading' : 'Start Reading'}
                       </div>
-                      <div className="text-xs text-red-100 font-normal font-sans truncate">
+                      <div className="text-xs text-white/95 font-normal font-sans truncate">
                         {locationSubtitle}
                       </div>
                     </div>
@@ -536,10 +544,10 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
               </div>
 
               {/* Visual Minimap & Progress */}
-              <div className="pt-4 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-                  <span className="text-[11px] uppercase tracking-wider">Visual Minimap & Position</span>
-                  <span className="font-mono text-[11px] text-slate-400">
+              <div className={`pt-4 space-y-2 border-t ${theme.borderClass}`}>
+                <div className={`flex items-center justify-between text-xs font-semibold ${theme.textPrimary}`}>
+                  <span className="text-[11px] uppercase tracking-wider">Visual Minimap &amp; Position</span>
+                  <span className={`font-mono text-[11px] ${theme.textMuted}`}>
                     {Math.round((currentWordIndex / Math.max(1, totalWords)) * 100)}%
                   </span>
                 </div>
@@ -555,12 +563,13 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
               </div>
 
               {/* Jump to Location */}
-              <div className="pt-4 space-y-2">
-                <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider block">
+              <div className={`pt-4 space-y-2 border-t ${theme.borderClass}`}>
+                <span className={`text-[11px] font-semibold ${theme.textPrimary} uppercase tracking-wider block`}>
                   Jump to Location
                 </span>
                 <PageJumpControl
                   sourceType={sourceType}
+                  themeId={settings.theme}
                   currentPage={resolvedPosition?.pageNumber || 1}
                   totalPages={pageCount}
                   totalSections={chapters.length}
@@ -576,12 +585,13 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
               </div>
 
               {/* Search Within Document */}
-              <div className="pt-4 space-y-2">
-                <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider block">
+              <div className={`pt-4 space-y-2 border-t ${theme.borderClass}`}>
+                <span className={`text-[11px] font-semibold ${theme.textPrimary} uppercase tracking-wider block`}>
                   Search Document
                 </span>
                 <DocumentSearchBox
                   documentId={documentId}
+                  themeId={settings.theme}
                   handle={handle}
                   onSelectResult={handleSelectSearchResult}
                   placeholder="Search chapters, keywords, landmarks..."
@@ -590,12 +600,13 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
 
               {/* Contents & Outline Hierarchy */}
               {chapters.length > 0 && (
-                <div className="pt-4 space-y-2">
-                  <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider block">
+                <div className={`pt-4 space-y-2 border-t ${theme.borderClass}`}>
+                  <span className={`text-[11px] font-semibold ${theme.textPrimary} uppercase tracking-wider block`}>
                     Table of Contents ({chapters.length})
                   </span>
                   <ChapterNavPanel
                     structure={structure}
+                    themeId={settings.theme}
                     currentWordIndex={currentWordIndex}
                     sourceType={sourceType}
                     onSelectNode={handleSelectChapter}
@@ -604,14 +615,14 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
               )}
 
               {/* Footer Actions */}
-              <div className="pt-4 flex items-center justify-between pb-2">
+              <div className={`pt-4 border-t ${theme.borderClass} flex items-center justify-between pb-2`}>
                 <button
                   type="button"
                   onClick={() => {
                     onStartFromBeginning();
                     onClose();
                   }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-colors cursor-pointer`}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Start from beginning</span>
@@ -620,7 +631,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                  className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary} hover:brightness-95`}
                 >
                   Resume Reader →
                 </button>
@@ -632,8 +643,8 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
           {overviewSubTab === 'samples' && (
             <div className="space-y-3">
               <div className="pb-1">
-                <h3 className="text-sm font-bold text-slate-200">Sample Library</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <h3 className={`text-sm font-bold ${theme.textPrimary}`}>Sample Library</h3>
+                <p className={`text-xs ${theme.textMuted} mt-0.5`}>
                   Curated readings designed to benchmark your RSVP speed and focus stamina:
                 </p>
               </div>
@@ -643,26 +654,26 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                     key={sample.id}
                     type="button"
                     onClick={() => handleSelectSample(sample)}
-                    className="group w-full text-left p-3.5 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                    className={`group w-full text-left p-3.5 rounded-xl ${theme.inputBg} hover:${theme.accentSurface} border ${theme.borderClass} transition-all cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500`}
                   >
                     <div className="w-full">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-xs font-semibold text-slate-200 group-hover:text-red-400 transition-colors">
+                        <span className={`text-xs font-semibold ${theme.textPrimary} transition-colors`}>
                           {sample.title}
                         </span>
                         {sample.category && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium shrink-0">
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium shrink-0 ${getSemanticChipClass('neutral', theme.isLight)}`}>
                             {sample.category}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                      <p className={`text-xs ${theme.textMuted} line-clamp-2 leading-relaxed`}>
                         {sample.text}
                       </p>
                     </div>
-                    <div className="w-full flex items-center justify-between mt-2.5 pt-2 border-t border-slate-800/60 text-[11px] text-slate-500">
+                    <div className={`w-full flex items-center justify-between mt-2.5 pt-2 border-t ${theme.borderClass} text-[11px] ${theme.textMuted}`}>
                       <span>{sample.wordCount} words</span>
-                      <span className="text-red-400 font-medium group-hover:underline">
+                      <span className="font-semibold group-hover:underline" style={{ color: highlightTokens.textHex }}>
                         Load &amp; Read →
                       </span>
                     </div>
@@ -676,16 +687,16 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
           {overviewSubTab === 'history' && (
             <div className="space-y-3">
               <div className="pb-1">
-                <h3 className="text-sm font-bold text-slate-200">Reading History</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <h3 className={`text-sm font-bold ${theme.textPrimary}`}>Reading History</h3>
+                <p className={`text-xs ${theme.textMuted} mt-0.5`}>
                   Previously opened documents and reading sessions:
                 </p>
               </div>
               {savedDocuments.length === 0 ? (
-                <div className="p-8 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
-                  <History className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-400">No reading history yet</p>
-                  <p className="text-xs text-slate-500 mt-1">
+                <div className={`p-8 text-center rounded-2xl ${theme.inputBg} border ${theme.borderClass}`}>
+                  <History className={`w-8 h-8 ${theme.textMuted} mx-auto mb-2`} />
+                  <p className={`text-sm font-medium ${theme.textPrimary}`}>No reading history yet</p>
+                  <p className={`text-xs ${theme.textMuted} mt-1`}>
                     Documents you import and read will be automatically saved here for easy resumption.
                   </p>
                 </div>
@@ -694,21 +705,21 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                   {savedDocuments.map((doc) => (
                     <div
                       key={doc.id}
-                      className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 hover:border-slate-700 flex items-center justify-between group transition-all"
+                      className={`p-3.5 rounded-xl ${theme.inputBg} border ${theme.borderClass} flex items-center justify-between group transition-all`}
                     >
                       <div
                         onClick={() => handleSelectHistory(doc)}
                         className="flex-1 min-w-0 cursor-pointer pr-4"
                       >
-                        <h4 className="text-xs sm:text-sm font-semibold text-slate-200 group-hover:text-red-400 transition-colors truncate">
+                        <h4 className={`text-xs sm:text-sm font-semibold ${theme.textPrimary} transition-colors truncate`}>
                           {doc.title}
                         </h4>
                         {doc.excerpt && (
-                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          <p className={`text-[11px] ${theme.textMuted} mt-0.5 truncate`}>
                             {doc.excerpt}
                           </p>
                         )}
-                        <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                        <p className={`text-[11px] ${theme.textMuted} mt-0.5 flex items-center gap-2`}>
                           <span>{doc.wordCount} words</span>
                           <span>•</span>
                           <span className="font-mono">{formatHistoryDate(doc.lastReadDate)}</span>
@@ -719,7 +730,7 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSelectHistory(doc)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary} hover:brightness-95`}
                         >
                           Read
                         </button>
@@ -730,8 +741,9 @@ export const DocumentSidebar: React.FC<DocumentSidebarProps> = ({
                               e.stopPropagation();
                               onDeleteDocument(doc.id);
                             }}
-                            className="p-1.5 text-slate-500 hover:text-red-400 rounded-lg hover:bg-slate-800 transition-colors"
+                            className={`p-1.5 ${theme.textMuted} hover:${theme.textPrimary} rounded-lg hover:${theme.accentSurface} transition-colors cursor-pointer`}
                             title="Remove from history"
+                            aria-label={`Remove ${doc.title} from history`}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

@@ -25,8 +25,14 @@ import {
   CartesianGrid, 
   ReferenceLine 
 } from 'recharts';
-import { ReaderSettings, ReadingStatsSummary, WpmHistoryPoint, SessionSpeedProgressPoint } from '../types';
-import { THEME_CONFIGS, HIGHLIGHT_COLORS } from '../utils/themeStyles';
+import { ReaderSettings, ReadingStatsSummary, WpmHistoryPoint } from '../types';
+import {
+  THEME_CONFIGS,
+  HIGHLIGHT_COLORS,
+  getHighlightThemeTokens,
+  getSemanticChipClass,
+} from '../utils/themeStyles';
+import { getMeasuredSpeedBadge } from '../utils/readingStatsSummary';
 import { ActivityHeatmap, ActivityDatum, formatCompact } from './ActivityHeatmap';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
@@ -61,6 +67,7 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
 
   const theme = THEME_CONFIGS[settings.theme];
   const highlight = HIGHLIGHT_COLORS[settings.highlightColor];
+  const highlightTokens = getHighlightThemeTokens(settings.highlightColor, settings.theme);
 
   // Aggregate daily reading activity for the ActivityHeatmap
   const activityHeatmapData = useMemo(() => {
@@ -149,7 +156,11 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
     chartData = statsSummary.wpmHistory.filter(
       (p) => !p.documentTitle || p.documentTitle.toLowerCase() === (currentDocumentTitle || '').toLowerCase()
     );
-    if (chartData.length === 0 && statsSummary.currentDocWordsRead > 0) {
+    if (
+      chartData.length === 0 &&
+      statsSummary.currentDocWordsRead > 0 &&
+      statsSummary.currentDocAvgWpm !== null
+    ) {
       chartData = [{
         id: 'curr_doc_live',
         timestamp: Date.now(),
@@ -165,16 +176,14 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
     }
   }
 
-  // Calculate speed rating badge
-  const getSpeedLabel = (wpm: number) => {
-    if (wpm >= 600) return { text: '⚡ Hyper Focus', color: 'text-purple-400 bg-purple-500/10 border-purple-500/30' };
-    if (wpm >= 450) return { text: '🚀 Sprint Pace', color: 'text-amber-400 bg-amber-500/10 border-amber-500/30' };
-    if (wpm >= 320) return { text: '✨ Accelerated Flow', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' };
-    if (wpm >= 220) return { text: '📖 Steady Flow', color: 'text-blue-400 bg-blue-500/10 border-blue-500/30' };
-    return { text: '🔍 Deep Analytical', color: 'text-slate-400 bg-slate-500/10 border-slate-500/30' };
-  };
-
-  const speedBadge = getSpeedLabel(statsSummary.overallAverageWpm);
+  const measuredAverageWpm =
+    typeof statsSummary.overallAverageWpm === 'number' &&
+    Number.isFinite(statsSummary.overallAverageWpm) &&
+    statsSummary.overallAverageWpm > 0
+      ? statsSummary.overallAverageWpm
+      : null;
+  const hasMeasuredPace = measuredAverageWpm !== null;
+  const speedBadge = getMeasuredSpeedBadge(measuredAverageWpm, theme.isLight);
 
   // Complexity breakdown calculations
   const totalComplexityWords = 
@@ -223,11 +232,15 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
               <Activity className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 id="reading-stats-modal-title" className={`text-base sm:text-lg font-bold tracking-tight ${theme.textPrimary}`}>
                   Reading Statistics & Analytics
                 </h2>
-                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${speedBadge.color}`}>
+                <span
+                  id="reading-stats-pace-badge"
+                  data-measured={speedBadge.isMeasured ? 'true' : 'false'}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${speedBadge.className}`}
+                >
                   {speedBadge.text}
                 </span>
               </div>
@@ -252,28 +265,51 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
           {/* Top Key Metrics Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-            {/* 1. Average WPM Over Time */}
+            {/* 1. Measured Pace (strictly separated from configured target speed) */}
             <div 
               id="stat-card-avg-wpm"
               className={`p-4 rounded-xl border ${theme.borderClass} ${theme.inputBg} relative overflow-hidden flex flex-col justify-between`}
             >
               <div className="flex items-center justify-between mb-2">
                 <span className={`text-xs font-semibold uppercase tracking-wider ${theme.textMuted}`}>
-                  Average WPM
+                  Measured Pace
                 </span>
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
+                <TrendingUp className={`w-4 h-4 ${theme.isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
               </div>
               <div>
                 <div className="flex items-baseline gap-1.5">
-                  <span className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${theme.textPrimary}`}>
-                    {statsSummary.overallAverageWpm || settings.wpm}
-                  </span>
-                  <span className="text-xs font-mono font-medium text-emerald-400">
-                    WPM
-                  </span>
+                  {hasMeasuredPace ? (
+                    <>
+                      <span
+                        id="stat-measured-wpm-value"
+                        className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${theme.textPrimary}`}
+                      >
+                        {measuredAverageWpm}
+                      </span>
+                      <span className={`text-xs font-mono font-medium ${theme.isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                        Avg WPM
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        id="stat-measured-wpm-value"
+                        aria-label="No measured pace yet"
+                        className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${theme.textMuted}`}
+                      >
+                        —
+                      </span>
+                      <span className={`text-xs font-medium ${theme.textMuted}`}>
+                        Not measured yet
+                      </span>
+                    </>
+                  )}
                 </div>
-                <p className={`text-[11px] ${theme.textMuted} mt-1 truncate`}>
-                  Target configured: {settings.wpm} WPM
+                <p
+                  id="stat-target-wpm-value"
+                  className={`text-[11px] ${theme.textMuted} mt-1.5 pt-1.5 border-t ${theme.borderClass} truncate`}
+                >
+                  Target speed: <span className={`font-mono font-semibold ${theme.textPrimary}`}>{settings.wpm} WPM</span>
                 </p>
               </div>
             </div>
@@ -362,24 +398,24 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
                   <h3 className={`text-sm sm:text-base font-bold ${theme.textPrimary}`}>
                     Average WPM Over Time
                   </h3>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${getSemanticChipClass('emerald', theme.isLight)}`}>
                     Measured Speed Trend
                   </span>
                 </div>
                 <p className={`text-xs ${theme.textMuted}`}>
-                  Tracking speed evolution across consecutive reading sessions
+                  Tracking measured pace against your {settings.wpm} WPM target across reading sessions
                 </p>
               </div>
 
               {/* Filter Pills */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-black/20 border border-white/5 self-start sm:self-auto">
+              <div className={`flex items-center gap-1 p-1 rounded-xl border ${theme.switcherTrackClass} self-start sm:self-auto`}>
                 <button
                   type="button"
                   onClick={() => setFilterMode('all')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                     filterMode === 'all'
-                      ? `${highlight.bgBadge} border shadow-xs`
-                      : `${theme.textMuted} hover:${theme.textPrimary}`
+                      ? `${highlightTokens.badgeClass} border shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
                   All Sessions ({statsSummary.wpmHistory.length})
@@ -389,8 +425,8 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
                   onClick={() => setFilterMode('recent')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                     filterMode === 'recent'
-                      ? `${highlight.bgBadge} border shadow-xs`
-                      : `${theme.textMuted} hover:${theme.textPrimary}`
+                      ? `${highlightTokens.badgeClass} border shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
                   Recent 10
@@ -400,8 +436,8 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
                   onClick={() => setFilterMode('current')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                     filterMode === 'current'
-                      ? `${highlight.bgBadge} border shadow-xs`
-                      : `${theme.textMuted} hover:${theme.textPrimary}`
+                      ? `${highlightTokens.badgeClass} border shadow-xs`
+                      : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
                   }`}
                 >
                   This Document
@@ -521,13 +557,13 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center p-6 border border-dashed border-white/10 rounded-xl">
-                  <Activity className="w-8 h-8 text-slate-500 mb-2 animate-pulse" />
+                <div className={`h-full flex flex-col items-center justify-center text-center p-6 border border-dashed ${theme.borderClass} rounded-xl`}>
+                  <Activity className={`w-8 h-8 ${theme.textMuted} mb-2`} />
                   <p className={`text-sm font-semibold ${theme.textPrimary}`}>
-                    No reading sessions recorded yet
+                    No measured reading sessions yet
                   </p>
                   <p className={`text-xs ${theme.textMuted} mt-1 max-w-sm`}>
-                    Press Play on any text to start reading. The heatmap hook will record dwell time and chart your average WPM over time!
+                    Target speed is set to <span className={`font-mono font-semibold ${theme.textPrimary}`}>{settings.wpm} WPM</span>. Complete a short reading session to measure your actual pace over time.
                   </p>
                 </div>
               )}
@@ -811,8 +847,11 @@ export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
             id="done-reading-stats-btn"
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl text-white font-semibold text-xs transition-transform active:scale-95 shadow-md"
-            style={{ backgroundColor: highlight.hex }}
+            className="px-5 py-2 rounded-xl font-semibold text-xs transition-transform active:scale-95 shadow-md"
+            style={{
+              backgroundColor: highlightTokens.solidBgHex,
+              color: highlightTokens.solidTextHex,
+            }}
           >
             Done
           </button>

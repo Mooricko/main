@@ -18,13 +18,18 @@ import {
   THIRD_PARTY_PROXIES,
   type ThirdPartyProxyId,
 } from '../../services/import/extractUrl';
-import { HIGHLIGHT_COLORS } from '../../utils/themeStyles';
-import { HighlightColor, ReaderDocument, UrlPreviewData } from '../../types';
+import {
+  getTheme,
+  getHighlightThemeTokens,
+  getSemanticChipClass,
+} from '../../utils/themeStyles';
+import { HighlightColor, ReaderDocument, ThemeId, UrlPreviewData } from '../../types';
 
 interface UrlInputProps {
   onImportUrl: (url: string, preloadedDoc?: ReaderDocument, approvedProxy?: ThirdPartyProxyId) => void;
   isLoading: boolean;
   highlightColor: HighlightColor;
+  themeId?: ThemeId;
   disabled?: boolean;
   wpm?: number;
   externalUrl?: string;
@@ -37,6 +42,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
   onImportUrl,
   isLoading,
   highlightColor,
+  themeId = 'midnight',
   disabled = false,
   wpm = 300,
   externalUrl,
@@ -50,7 +56,8 @@ export const UrlInput: React.FC<UrlInputProps> = ({
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const highlight = HIGHLIGHT_COLORS[highlightColor] || HIGHLIGHT_COLORS.red;
+  const theme = getTheme(themeId);
+  const highlightTokens = getHighlightThemeTokens(highlightColor, themeId);
 
   const isDetected = isUrlString(url);
 
@@ -201,7 +208,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
     <div className="w-full space-y-2.5">
       {/* Input Form Bar */}
       <form onSubmit={handleSubmit} className="relative flex items-center">
-        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+        <div className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${theme.textMuted} pointer-events-none`}>
           <Globe className="w-4 h-4" />
         </div>
 
@@ -215,15 +222,16 @@ export const UrlInput: React.FC<UrlInputProps> = ({
           onKeyDown={handleKeyDown}
           disabled={disabled || isLoading}
           placeholder="Paste article URL (e.g., https://example.com/article)..."
-          className="w-full pl-10 pr-28 py-2.5 bg-slate-900/80 border border-slate-700/80 hover:border-slate-600 focus:border-red-500 rounded-xl text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-500/50 transition-all"
+          className={`w-full pl-10 pr-28 py-2.5 border focus:border-red-500 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-red-500/50 transition-all ${theme.inputFieldClass}`}
         />
 
         {url && !isLoading && (
           <button
             type="button"
             onClick={handleClear}
-            className="absolute right-24 p-1 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-800 transition-colors"
+            className={`absolute right-24 p-1 ${theme.textMuted} hover:${theme.textPrimary} rounded-lg hover:${theme.accentSurface} transition-colors`}
             title="Clear URL"
+            aria-label="Clear URL"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -234,13 +242,20 @@ export const UrlInput: React.FC<UrlInputProps> = ({
           type="submit"
           aria-label="Import link"
           disabled={!url.trim() || isLoading || disabled}
-          style={{
-            backgroundColor: url.trim() && !isLoading ? highlight.hex : undefined,
-          }}
-          className={`absolute right-1.5 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all ${
+          style={
             url.trim() && !isLoading
-              ? 'text-white shadow-sm hover:opacity-90 active:scale-95'
-              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+              ? {
+                  backgroundColor: highlightTokens.solidBgHex,
+                  color: highlightTokens.solidTextHex,
+                }
+              : undefined
+          }
+          className={`absolute right-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+            url.trim() && !isLoading
+              ? 'shadow-sm hover:brightness-110 active:scale-95 cursor-pointer'
+              : theme.isLight
+              ? 'bg-slate-200 text-slate-600 border border-slate-300 cursor-not-allowed'
+              : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
           }`}
         >
           {isLoading ? (
@@ -261,13 +276,13 @@ export const UrlInput: React.FC<UrlInputProps> = ({
 
       {/* 1. Loading State */}
       {isDetected && previewStatus === 'loading' && !isLoading && (
-        <div 
+        <div
           id="url-preview-loading"
-          className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 animate-in fade-in duration-200"
+          className={`p-3.5 rounded-xl border ${theme.inputBg} ${theme.borderClass} animate-in fade-in duration-200`}
         >
           <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2 text-xs text-slate-300">
-              <Loader2 className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+            <div className={`flex items-center gap-2 text-xs ${theme.textPrimary}`}>
+              <Loader2 className={`w-3.5 h-3.5 animate-spin ${theme.isLight ? 'text-blue-700' : 'text-blue-400'}`} />
               <span className="font-medium">
                 {activeProxyHost
                   ? `Fetching via ${activeProxyHost}...`
@@ -275,18 +290,17 @@ export const UrlInput: React.FC<UrlInputProps> = ({
               </span>
             </div>
             {domainDisplay && (
-              <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 font-mono">
+              <span className={`text-[10px] px-2 py-0.5 rounded-md border font-mono ${getSemanticChipClass('neutral', theme.isLight)}`}>
                 {domainDisplay}
               </span>
             )}
           </div>
-          
+
           <div className="space-y-2 mt-2">
-            {/* Shimmer placeholders */}
-            <div className="h-4 bg-slate-800/80 rounded animate-pulse w-3/4"></div>
+            <div className={`h-4 rounded animate-pulse w-3/4 ${theme.accentSurface}`}></div>
             <div className="flex items-center gap-2">
-              <div className="h-3 bg-slate-800/60 rounded animate-pulse w-20"></div>
-              <div className="h-3 bg-slate-800/60 rounded animate-pulse w-24"></div>
+              <div className={`h-3 rounded animate-pulse w-20 ${theme.accentSurface}`}></div>
+              <div className={`h-3 rounded animate-pulse w-24 ${theme.accentSurface}`}></div>
             </div>
           </div>
         </div>
@@ -294,21 +308,21 @@ export const UrlInput: React.FC<UrlInputProps> = ({
 
       {/* 2. Success State: Rich Article Preview */}
       {isDetected && previewStatus === 'success' && previewData && !isLoading && (
-        <div 
+        <div
           id="url-preview-card"
-          className="p-3.5 sm:p-4 rounded-xl bg-slate-900/95 border border-slate-700/70 shadow-lg shadow-black/20 animate-in fade-in slide-in-from-top-1 duration-200 space-y-3"
+          className={`p-3.5 sm:p-4 rounded-xl border shadow-lg animate-in fade-in slide-in-from-top-1 duration-200 space-y-3 ${theme.inputBg} ${theme.borderClass}`}
         >
           {/* Header Metadata */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-950/60 border border-blue-800/60 text-blue-300 text-[11px] font-mono">
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono ${getSemanticChipClass('blue', theme.isLight)}`}>
                 <Globe className="w-3 h-3" />
                 <span className="truncate max-w-[140px]">{previewData.domain}</span>
               </span>
 
               {previewData.author && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/80 text-slate-300 text-[11px]">
-                  <User className="w-3 h-3 text-slate-400" />
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${getSemanticChipClass('neutral', theme.isLight)}`}>
+                  <User className="w-3 h-3" />
                   <span className="truncate max-w-[120px]">{previewData.author}</span>
                 </span>
               )}
@@ -317,8 +331,9 @@ export const UrlInput: React.FC<UrlInputProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="text-slate-400 hover:text-slate-200 p-1 rounded-md hover:bg-slate-800 text-xs transition-colors shrink-0"
+              className={`${theme.textMuted} hover:${theme.textPrimary} p-1 rounded-md hover:${theme.accentSurface} text-xs transition-colors shrink-0`}
               title="Clear preview"
+              aria-label="Clear preview"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -326,32 +341,32 @@ export const UrlInput: React.FC<UrlInputProps> = ({
 
           {/* Article Title */}
           <div>
-            <h4 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug">
+            <h4 className={`text-xs sm:text-sm font-semibold ${theme.textPrimary} leading-snug`}>
               {previewData.title}
             </h4>
             {previewData.excerpt && (
-              <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed italic border-l-2 border-slate-700 pl-2">
+              <p className={`text-[11px] ${theme.textMuted} mt-1 line-clamp-2 leading-relaxed italic border-l-2 ${theme.borderClass} pl-2`}>
                 "{previewData.excerpt}"
               </p>
             )}
           </div>
 
           {/* Key Metrics: Word Count & Estimated Read Time */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+          <div className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${theme.borderClass}`}>
             <div className="flex items-center gap-2 text-xs">
-              <div 
+              <div
                 id="url-preview-word-count"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/40 border border-emerald-800/50 text-emerald-300 font-medium"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border font-medium ${getSemanticChipClass('emerald', theme.isLight)}`}
               >
-                <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                <FileText className="w-3.5 h-3.5" />
                 <span>{previewData.wordCount.toLocaleString()} words</span>
               </div>
 
-              <div 
+              <div
                 id="url-preview-read-time"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 text-slate-300"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border ${getSemanticChipClass('neutral', theme.isLight)}`}
               >
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <Clock className="w-3.5 h-3.5" />
                 <span>~{previewData.estimatedMinutes} min ({wpm} WPM)</span>
               </div>
             </div>
@@ -361,8 +376,11 @@ export const UrlInput: React.FC<UrlInputProps> = ({
               id="url-preview-commit-button"
               type="button"
               onClick={() => handleSubmit()}
-              style={{ backgroundColor: highlight.hex }}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white shadow-md hover:opacity-95 active:scale-95 flex items-center gap-1.5 transition-all"
+              style={{
+                backgroundColor: highlightTokens.solidBgHex,
+                color: highlightTokens.solidTextHex,
+              }}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-md hover:brightness-110 active:scale-95 flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Import & Read</span>
@@ -376,19 +394,19 @@ export const UrlInput: React.FC<UrlInputProps> = ({
       {isDetected && previewStatus === 'proxy-consent' && !isLoading && (
         <div
           id="url-proxy-consent-card"
-          className="p-3.5 rounded-xl bg-amber-950/35 border border-amber-700/50 text-xs text-amber-100 animate-in fade-in duration-150 space-y-2.5"
+          className={`p-3.5 rounded-xl border text-xs animate-in fade-in duration-150 space-y-2.5 ${getSemanticChipClass('amber', theme.isLight)}`}
         >
           <div className="flex items-start gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-amber-200">
+              <p className="font-semibold">
                 Direct fetch failed — use a third-party proxy?
               </p>
-              <p className="text-[11px] text-amber-200/85 mt-0.5 leading-relaxed">
+              <p className="text-[11px] mt-0.5 leading-relaxed">
                 {previewError ||
                   "Khoroos Reader couldn't fetch this page directly from its server."}
               </p>
-              <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+              <p className={`text-[11px] mt-1 leading-relaxed ${theme.textPrimary}`}>
                 Sending a URL to an external proxy shares that link with that service. Only proceed for public pages—avoid private, unlisted, or logged-in links.
               </p>
             </div>
@@ -402,7 +420,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
                 type="button"
                 onClick={() => handleRetryWithApprovedProxy(proxy.id)}
                 title={proxy.description}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold transition-colors cursor-pointer"
               >
                 Send to {proxy.host}
               </button>
@@ -410,7 +428,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition-colors cursor-pointer ml-auto"
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ml-auto ${getSemanticChipClass('neutral', theme.isLight)}`}
             >
               Cancel
             </button>
@@ -420,15 +438,15 @@ export const UrlInput: React.FC<UrlInputProps> = ({
 
       {/* 4. Non-Proxyable Error State (e.g. blocked local URL, unsupported binary, invalid URL) */}
       {isDetected && previewStatus === 'error' && !isLoading && (
-        <div 
+        <div
           id="url-preview-error"
-          className="p-3 rounded-xl bg-red-950/35 border border-red-800/50 text-xs text-red-200 animate-in fade-in duration-150 space-y-2"
+          className={`p-3 rounded-xl border text-xs animate-in fade-in duration-150 space-y-2 ${getSemanticChipClass('red', theme.isLight)}`}
         >
           <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <p className="font-medium text-red-300">Unable to load this URL</p>
-              <p className="text-[11px] text-red-200/85 mt-0.5">
+              <p className="font-semibold">Unable to load this URL</p>
+              <p className="text-[11px] mt-0.5">
                 {previewError || 'This URL cannot be imported automatically. You can copy and paste the text below instead.'}
               </p>
             </div>
@@ -438,7 +456,7 @@ export const UrlInput: React.FC<UrlInputProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition-colors cursor-pointer"
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${getSemanticChipClass('neutral', theme.isLight)}`}
             >
               Clear
             </button>

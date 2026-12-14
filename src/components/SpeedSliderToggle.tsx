@@ -1,6 +1,10 @@
 import React, { useRef, useCallback } from 'react';
 import { Minus, Plus, Gauge, Flame, Zap, MoveHorizontal } from 'lucide-react';
-import { ThemeConfig } from '../utils/themeStyles';
+import {
+  ThemeConfig,
+  resolveHighlightTokensFromHex,
+  getSemanticChipClass,
+} from '../utils/themeStyles';
 import { WarmupStatus, SmartPaceAnalysis } from '../types';
 
 interface SpeedSliderToggleProps {
@@ -39,6 +43,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
   onToggleDrift,
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
+  const highlightTokens = resolveHighlightTokensFromHex(highlightHex, theme);
 
   // Clamp helper
   const clampWpm = useCallback(
@@ -80,33 +85,42 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
     onWpmChange(clampWpm(wpm + delta));
   };
 
+  const smartPaceTone =
+    smartPaceAnalysis?.speedCategory === 'fast'
+      ? 'emerald'
+      : smartPaceAnalysis?.speedCategory === 'slower' || smartPaceAnalysis?.speedCategory === 'slowest'
+      ? 'amber'
+      : 'indigo';
+
   return (
     <div className="w-full flex flex-col [@media(max-height:500px)_and_(min-width:640px)]:flex-row [@media(max-height:500px)_and_(min-width:640px)]:items-center gap-1.5 sm:gap-2 [@media(max-height:500px)_and_(min-width:640px)]:gap-3 select-none">
       {/* Header bar: Label & Fine-tune steppers */}
       <div className="flex items-center justify-between gap-2 text-xs [@media(max-height:500px)_and_(min-width:640px)]:shrink-0">
         <div className="flex items-center gap-1 sm:gap-1.5 font-medium flex-wrap min-w-0">
-          <Gauge className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <Gauge className={`w-3.5 h-3.5 ${theme.textMuted} shrink-0`} />
           <span className={`hidden min-[400px]:inline ${theme.textMuted} whitespace-nowrap`}>Target Speed:</span>
           <span className={`min-[400px]:hidden ${theme.textMuted} whitespace-nowrap`}>Speed:</span>
-          <span 
-            className="font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs border border-white/10 whitespace-nowrap"
-            style={{ color: highlightHex, backgroundColor: `${highlightHex}15` }}
+          <span
+            id="speed-target-wpm-badge"
+            className={`font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs border whitespace-nowrap ${highlightTokens.badgeClass}`}
           >
             {wpm} WPM
           </span>
 
           {warmupStatus?.isWarmingUp && (
-            <span 
-              className="inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-md text-[11px] border border-amber-500/30 text-amber-400 bg-amber-500/10 animate-pulse"
+            <span
+              className={`inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-md text-[11px] border animate-pulse ${getSemanticChipClass('amber', theme.isLight)}`}
               title={`Warm-up active: reading at ${warmupStatus.currentWpm} WPM, smoothly increasing to ${wpm} WPM (${warmupStatus.sessionWordsRead}/${warmupStatus.totalWarmupWords} words)`}
             >
-              <Flame className="w-3 h-3 text-amber-400" />
+              <Flame className="w-3 h-3" />
               <span>Now: {warmupStatus.currentWpm} WPM</span>
               {onSkipWarmup && (
                 <button
                   type="button"
                   onClick={onSkipWarmup}
-                  className="ml-1 underline text-[10px] text-amber-300 hover:text-white cursor-pointer"
+                  className={`ml-1 underline text-[10px] font-semibold cursor-pointer ${
+                    theme.isLight ? 'text-amber-900 hover:text-amber-950' : 'text-amber-200 hover:text-white'
+                  }`}
                   title="Skip warm-up to reach target speed immediately"
                 >
                   Skip
@@ -121,26 +135,14 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
               id="player-smart-pace-chip"
               type="button"
               onClick={onToggleSmartPace}
-              className={`inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border transition-all cursor-pointer whitespace-nowrap ${
-                smartPaceAnalysis?.speedCategory === 'fast'
-                  ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/15 shadow-xs'
-                  : smartPaceAnalysis?.speedCategory === 'slower' || smartPaceAnalysis?.speedCategory === 'slowest'
-                  ? 'border-amber-500/40 text-amber-300 bg-amber-500/15 shadow-xs'
-                  : 'border-indigo-500/30 text-indigo-300 bg-indigo-500/10'
-              }`}
+              className={`inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border transition-all cursor-pointer whitespace-nowrap shadow-xs ${getSemanticChipClass(smartPaceTone, theme.isLight)}`}
               title={
                 smartPaceAnalysis
                   ? `Smart Pace active: ${smartPaceAnalysis.reasons.join(', ') || 'Standard word pace'} (Click to toggle)`
                   : 'Smart Pace active (Click to toggle)'
               }
             >
-              <Zap className={`w-3 h-3 ${
-                smartPaceAnalysis?.speedCategory === 'fast'
-                  ? 'text-emerald-400'
-                  : smartPaceAnalysis?.speedCategory === 'slower' || smartPaceAnalysis?.speedCategory === 'slowest'
-                  ? 'text-amber-400'
-                  : 'text-indigo-400'
-              }`} />
+              <Zap className="w-3 h-3" />
               <span className="hidden sm:inline [@media(max-height:500px)]:hidden font-semibold">Smart Pace:</span>
               <span>
                 {smartPaceAnalysis?.speedCategory === 'fast'
@@ -158,14 +160,14 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
               id="player-drift-chip"
               type="button"
               onClick={onToggleDrift}
-              className="inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border border-cyan-500/30 text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+              className={`inline-flex items-center gap-1 sm:gap-1.5 font-mono font-medium px-2 sm:px-2.5 py-0.5 rounded-md text-[10px] sm:text-[11px] border transition-all cursor-pointer shadow-xs whitespace-nowrap ${getSemanticChipClass('cyan', theme.isLight)}`}
               title={
                 driftOffset !== undefined && driftOffset !== 0
                   ? `Drift Animation active: ${driftOffset > 0 ? `+${driftOffset}px right` : `${driftOffset}px left`} (Click to toggle)`
                   : 'Drift Animation active: Centered (Click to toggle)'
               }
             >
-              <MoveHorizontal className="w-3 h-3 text-cyan-400" />
+              <MoveHorizontal className="w-3 h-3" />
               <span className="hidden sm:inline [@media(max-height:500px)]:hidden font-semibold">Drift:</span>
               <span>
                 {driftOffset !== undefined && driftOffset !== 0
@@ -212,7 +214,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
                 className="absolute -translate-x-1/2 text-[10px] sm:text-[11px] font-mono font-semibold transition-colors duration-150"
                 style={{
                   left: `${presetPercent}%`,
-                  color: isClosest ? highlightHex : '#94a3b8',
+                  color: isClosest ? highlightTokens.textHex : theme.textMutedHex,
                 }}
               >
                 {preset}
@@ -233,14 +235,14 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
           aria-label="Reading Speed Controller"
         >
           {/* Subtle Background Track Line */}
-          <div className="w-full h-1.5 rounded-full bg-slate-700/60 relative overflow-hidden">
+          <div className={`w-full h-1.5 rounded-full relative overflow-hidden ${theme.sliderTrack}`}>
             {/* Active filled track */}
             <div
               className="h-full rounded-full transition-all duration-150"
               style={{
                 width: `${activePercent}%`,
-                backgroundColor: highlightHex,
-                opacity: 0.6,
+                backgroundColor: highlightTokens.solidBgHex,
+                opacity: 0.75,
               }}
             />
           </div>
@@ -260,6 +262,7 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
                   onWpmChange(preset);
                 }}
                 title={`Set speed to ${preset} WPM`}
+                aria-label={`Set speed to ${preset} WPM`}
                 className="absolute -translate-x-1/2 w-4 h-4 rounded-full flex items-center justify-center transition-transform hover:scale-125 focus:outline-none"
                 style={{ left: `${stopPercent}%` }}
               >
@@ -268,26 +271,27 @@ export const SpeedSliderToggle: React.FC<SpeedSliderToggleProps> = ({
                     isCurrent
                       ? 'w-2.5 h-2.5 shadow-xs'
                       : isPassed
-                      ? 'bg-slate-400'
-                      : 'bg-slate-600'
+                      ? theme.isLight ? 'bg-slate-500' : 'bg-slate-400'
+                      : theme.isLight ? 'bg-slate-400' : 'bg-slate-600'
                   }`}
                   style={{
-                    backgroundColor: isCurrent ? highlightHex : undefined,
+                    backgroundColor: isCurrent ? highlightTokens.solidBgHex : undefined,
                   }}
                 />
               </button>
             );
           })}
 
-          {/* Sliding Pill Thumb (Matching provided reference image) */}
+          {/* Sliding Pill Thumb */}
           <div
-            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center justify-center px-2.5 py-1 rounded-full shadow-lg pointer-events-none transition-all duration-150 ring-2 ring-white/20"
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center justify-center px-2.5 py-1 rounded-full shadow-lg pointer-events-none transition-all duration-150 ring-2 ring-white/25"
             style={{
               left: `${activePercent}%`,
-              backgroundColor: highlightHex,
+              backgroundColor: highlightTokens.solidBgHex,
+              color: highlightTokens.solidTextHex,
             }}
           >
-            <span className="text-[11px] font-mono font-bold text-white leading-none whitespace-nowrap drop-shadow-xs">
+            <span className="text-[11px] font-mono font-bold leading-none whitespace-nowrap">
               {wpm}
             </span>
           </div>

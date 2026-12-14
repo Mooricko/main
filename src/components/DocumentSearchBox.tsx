@@ -10,8 +10,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, FileText, ArrowRight, X } from 'lucide-react';
-import { SearchResult, ReaderDocumentHandle } from '../types';
+import { SearchResult, ReaderDocumentHandle, ThemeId } from '../types';
 import { searchDocument } from '../services/structure/searchIndex';
+import { getTheme } from '../utils/themeStyles';
 
 interface DocumentSearchBoxProps {
   documentId: string;
@@ -20,6 +21,7 @@ interface DocumentSearchBoxProps {
   className?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  themeId?: ThemeId;
 }
 
 export const DocumentSearchBox: React.FC<DocumentSearchBoxProps> = ({
@@ -29,7 +31,9 @@ export const DocumentSearchBox: React.FC<DocumentSearchBoxProps> = ({
   className = '',
   placeholder = 'Search this document...',
   autoFocus = false,
+  themeId = 'midnight',
 }) => {
+  const theme = getTheme(themeId);
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -78,22 +82,24 @@ export const DocumentSearchBox: React.FC<DocumentSearchBoxProps> = ({
     <div className={`flex flex-col ${className}`}>
       {/* Search Input Bar */}
       <div className="relative flex items-center">
-        <Search className="absolute left-3 w-4 h-4 text-slate-400 pointer-events-none" />
+        <Search className={`absolute left-3 w-4 h-4 ${theme.textMuted} pointer-events-none`} />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={placeholder}
           autoFocus={autoFocus}
-          className="w-full pl-9 pr-8 py-2 bg-slate-900 border border-slate-700 hover:border-slate-600 focus:border-red-500 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-500 transition-colors"
+          aria-label="Search document"
+          className={`w-full pl-9 pr-8 py-2 border focus:border-red-500 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-red-500 transition-colors ${theme.inputFieldClass}`}
         />
         {isSearching ? (
-          <Loader2 className="absolute right-3 w-4 h-4 text-red-400 animate-spin" />
+          <Loader2 className={`absolute right-3 w-4 h-4 animate-spin ${theme.isLight ? 'text-red-700' : 'text-red-400'}`} />
         ) : query ? (
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="absolute right-3 text-slate-400 hover:text-white"
+            aria-label="Clear search"
+            className={`absolute right-3 ${theme.textMuted} hover:${theme.textPrimary}`}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -102,9 +108,9 @@ export const DocumentSearchBox: React.FC<DocumentSearchBoxProps> = ({
 
       {/* Results Dropdown or List */}
       {hasSearched && (
-        <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/90 divide-y divide-slate-800/80 shadow-xl">
+        <div className={`mt-2 max-h-56 overflow-y-auto rounded-xl border ${theme.borderClass} ${theme.inputBg} divide-y shadow-xl`}>
           {results.length === 0 ? (
-            <div className="p-3 text-center text-xs text-slate-500">
+            <div className={`p-3 text-center text-xs ${theme.textMuted}`}>
               No occurrences found for "{query}"
             </div>
           ) : (
@@ -113,24 +119,21 @@ export const DocumentSearchBox: React.FC<DocumentSearchBoxProps> = ({
                 key={`search-res-${idx}`}
                 type="button"
                 onClick={() => onSelectResult(res)}
-                className="w-full p-2.5 text-left hover:bg-slate-800/70 transition-colors group flex items-start justify-between gap-3"
+                className={`w-full p-2.5 text-left hover:${theme.accentSurface} transition-colors group flex items-start justify-between gap-3`}
               >
                 <div className="flex-1 min-w-0">
-                  {/* Snippet text */}
-                  <p className="text-xs text-slate-300 group-hover:text-white leading-relaxed line-clamp-2">
+                  <p className={`text-xs ${theme.textPrimary} leading-relaxed line-clamp-2`}>
                     {res.snippet}
                   </p>
 
-                  {/* Landmarks: Chapter and Section */}
                   {(res.chapterTitle || res.sectionTitle) && (
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
+                    <p className={`text-[10px] ${theme.textMuted} mt-1 truncate`}>
                       {res.chapterTitle || res.sectionTitle}
                     </p>
                   )}
                 </div>
 
-                {/* Page number or position badge */}
-                <div className="shrink-0 flex items-center gap-1.5 text-[11px] font-mono text-red-400 font-medium">
+                <div className={`shrink-0 flex items-center gap-1.5 text-[11px] font-mono font-medium ${theme.isLight ? 'text-red-700' : 'text-red-300'}`}>
                   {res.pageNumber !== undefined && (
                     <span>p. {res.pageNumber}</span>
                   )}

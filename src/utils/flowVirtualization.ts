@@ -325,3 +325,65 @@ export function computeRevealScrollTop(input: RevealScrollInput): number | null 
   return clampedTop;
 }
 
+export interface MeasuredParagraphSample {
+  groupIndex: number;
+  hasWords: boolean;
+  measuredHeight: number;
+}
+
+export interface MeasuredHeightUpdateResult {
+  changed: boolean;
+  scrollAdjustment: number;
+}
+
+export const MEASURED_HEIGHT_MIN_DELTA_PX = 2;
+
+/**
+ * Reconciles measured DOM paragraph heights against the cached measurement map.
+ *
+ * Safeguards against layout-measurement feedback loops:
+ * - Ignores unhydrated placeholder rows (whose minHeight derives from `layout.heights`)
+ * - Ignores zero/non-finite heights
+ * - Applies a 2px deadband so subpixel rounding / zoom jitter never oscillates
+ * - Computes upward scroll anchoring adjustment only for paragraphs strictly above `scrollTop`
+ */
+export function collectMeasuredParagraphHeightUpdates(
+  samples: ReadonlyArray<MeasuredParagraphSample>,
+  measuredHeights: Map<number, number>,
+  layout: ParagraphLayoutMetrics,
+  scrollTop: number,
+  minDeltaPx: number = MEASURED_HEIGHT_MIN_DELTA_PX
+): MeasuredHeightUpdateResult {
+  let changed = false;
+  let scrollAdjustment = 0;
+
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i];
+    if (!sample.hasWords) continue;
+
+    const measuredH = Math.round(sample.measuredHeight);
+    if (!Number.isFinite(measuredH) || measuredH <= 0) continue;
+
+    const idx = sample.groupIndex;
+    const prevRecorded = measuredHeights.get(idx);
+    if (prevRecorded !== undefined && Math.abs(prevRecorded - measuredH) < minDeltaPx) {
+      continue;
+    }
+
+    const prevHeightUsed = layout.heights[idx] ?? measuredH;
+    measuredHeights.set(idx, measuredH);
+    changed = true;
+
+    // If this paragraph sits strictly above the current viewport, preserve visual scroll position
+    if (
+      idx < layout.offsets.length &&
+      layout.offsets[idx] + prevHeightUsed <= scrollTop + 1
+    ) {
+      scrollAdjustment += measuredH - prevHeightUsed;
+    }
+  }
+
+  return { changed, scrollAdjustment };
+}
+
+

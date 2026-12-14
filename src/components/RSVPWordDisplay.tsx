@@ -1,6 +1,10 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { HighlightedWordParts, ReaderSettings } from '../types';
-import { ThemeConfig, resolveLetterSpacingEm } from '../utils/themeStyles';
+import {
+  ThemeConfig,
+  resolveLetterSpacingEm,
+  resolveHighlightTokensFromHex,
+} from '../utils/themeStyles';
 import { calculateWordDelayMs } from '../utils/textParser';
 import { HorizontalRSVPReel } from './HorizontalRSVPReel';
 
@@ -164,6 +168,8 @@ export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
     );
   }
 
+  const highlightTokens = resolveHighlightTokensFromHex(highlight.hex, theme);
+
   // Standard RSVP Mode (Comfortable CSS Fade-In Animation)
   return (
     <div
@@ -201,7 +207,7 @@ export const RSVPWordDisplay: React.FC<RSVPWordDisplayProps> = ({
               ? 'font-bold transition-colors'
               : 'font-bold px-[0.5px] transition-colors'
           }
-          style={{ color: highlight.hex }}
+          style={{ color: highlightTokens.textHex }}
         >
           {currentWord.highlightedText}
         </span>

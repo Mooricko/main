@@ -4,7 +4,6 @@ import {
   ReadingHeatmapData, 
   ReadingSessionRecord, 
   ReadingStatsSummary,
-  WpmHistoryPoint,
   SessionSpeedProgressPoint
 } from '../types';
 import { generateReadingHeatmap } from '../utils/readingHeatmap';
@@ -19,6 +18,10 @@ import {
 } from '../utils/readingTimeTracker';
 import { safeStorage } from '../utils/safeStorage';
 import { formatHistoryDate } from '../components/DocumentSidebar';
+import {
+  computeMeasuredWpm,
+  computeReadingStatsSummary,
+} from '../utils/readingStatsSummary';
 
 const STORAGE_KEY_SESSIONS = 'adhd_reading_sessions_history_v1';
 const STORAGE_KEY_CURRENT_SPEED_TREND = 'adhd_current_session_speed_trend_v1';
@@ -186,15 +189,8 @@ export function useReadingHeatmap({
       }
     }
 
-    if (session.wordsSet.size >= 4 || session.dwellMs >= 2500) {
-      const durationMins = session.dwellMs / 60000;
-      let calculatedWpm = durationMins > 0 
-        ? Math.round(session.wordsSet.size / durationMins) 
-        : session.targetWpm;
-
-      if (calculatedWpm < 10) calculatedWpm = session.targetWpm;
-      if (calculatedWpm > 1600) calculatedWpm = 1600;
-
+    const measuredWpm = computeMeasuredWpm(session.wordsSet.size, session.dwellMs);
+    if (measuredWpm !== null) {
       const newRecord: ReadingSessionRecord = {
         id: session.id,
         timestamp: session.startTime,
@@ -202,7 +198,7 @@ export function useReadingHeatmap({
         documentTitle: session.documentTitle,
         wordsRead: session.wordsSet.size,
         dwellMs: Math.round(session.dwellMs),
-        averageWpm: calculatedWpm,
+        averageWpm: measuredWpm,
         targetWpm: session.targetWpm,
       };
 
@@ -411,133 +407,14 @@ export function useReadingHeatmap({
 
   // Compute aggregated reading statistics summary using heatmap & session data
   const statsSummary: ReadingStatsSummary = useMemo(() => {
-    // 1. Current document dwell metrics
-    let currentDocWordsCount = 0;
-    let currentDocDwellTotal = 0;
-
-    const dwellArr = trackerRef.current.dwellTimes;
-    if (dwellArr && dwellArr.length > 0) {
-      for (let i = 0; i < dwellArr.length; i++) {
-        const d = dwellArr[i] || 0;
-        if (d > 40) {
-          currentDocWordsCount++;
-          currentDocDwellTotal += d;
-        }
-      }
-    }
-
-    const currentDocDwellMins = currentDocDwellTotal / 60000;
-    const currentDocAvgWpm = currentDocDwellMins > 0 && currentDocWordsCount > 0
-      ? Math.round(currentDocWordsCount / currentDocDwellMins)
-      : wpm;
-
-    // 2. Aggregate across past recorded sessions
-    let pastWordsTotal = 0;
-    let pastDwellTotal = 0;
-    let weightedWpmSum = 0;
-
-    for (const session of pastSessions) {
-      pastWordsTotal += session.wordsRead;
-      pastDwellTotal += session.dwellMs;
-      weightedWpmSum += session.averageWpm * session.wordsRead;
-    }
-
-    // Include active session in progress
-    const active = activeSessionRef.current;
-    const activeWords = active ? active.wordsSet.size : 0;
-    const activeDwell = active ? active.dwellMs : 0;
-    const activeWpm = active && active.dwellMs > 1000
-      ? Math.round(activeWords / (active.dwellMs / 60000))
-      : wpm;
-
-    if (active && activeWords > 0) {
-      weightedWpmSum += activeWpm * activeWords;
-    }
-
-    const totalWordsRead = Math.max(
-      pastWordsTotal + activeWords,
-      currentDocWordsCount
-    );
-
-    const totalReadingTimeMs = Math.max(
-      pastDwellTotal + activeDwell,
-      currentDocDwellTotal
-    );
-
-    const totalSessionsCount = pastSessions.length + (
-      active && activeWords >= 3 
-        ? 1 
-        : (pastSessions.length === 0 && currentDocWordsCount > 0 ? 1 : 0)
-    );
-
-    // Compute weighted overall average WPM
-    let overallAverageWpm = wpm;
-    const wordsWithRecordedWpm = pastWordsTotal + activeWords;
-    if (wordsWithRecordedWpm > 0) {
-      overallAverageWpm = Math.round(weightedWpmSum / wordsWithRecordedWpm);
-    } else if (currentDocWordsCount > 0 && currentDocDwellMins > 0) {
-      overallAverageWpm = currentDocAvgWpm;
-    }
-
-    // 3. Construct chronological timeline for WPM over time chart
-    const chronologicalSessions = [...pastSessions].reverse();
-    const wpmHistory: WpmHistoryPoint[] = chronologicalSessions.map((sess, idx) => ({
-      id: sess.id,
-      timestamp: sess.timestamp,
-      dateLabel: sess.dateLabel,
-      timeLabel: new Date(sess.timestamp).toLocaleTimeString(undefined, { 
-        hour: '2-digit', 
-        minute: '2-digit' 
-      }),
-      sessionNumber: idx + 1,
-      avgWpm: sess.averageWpm,
-      targetWpm: sess.targetWpm || wpm,
-      wordsRead: sess.wordsRead,
-      dwellSeconds: Math.round(sess.dwellMs / 1000),
-      documentTitle: sess.documentTitle || 'Document',
-    }));
-
-    // If active session or current doc has activity, append it as the latest point
-    if (active && activeWords >= 3) {
-      wpmHistory.push({
-        id: active.id,
-        timestamp: active.startTime,
-        dateLabel: 'Now',
-        timeLabel: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
-        sessionNumber: wpmHistory.length + 1,
-        avgWpm: activeWpm,
-        targetWpm: active.targetWpm,
-        wordsRead: activeWords,
-        dwellSeconds: Math.round(activeDwell / 1000),
-        documentTitle: active.documentTitle,
-      });
-    } else if (wpmHistory.length === 0 && currentDocWordsCount > 0) {
-      // First session baseline point from current document
-      wpmHistory.push({
-        id: 'current_session_baseline',
-        timestamp: Date.now(),
-        dateLabel: 'Today',
-        timeLabel: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
-        sessionNumber: 1,
-        avgWpm: currentDocAvgWpm,
-        targetWpm: wpm,
-        wordsRead: currentDocWordsCount,
-        dwellSeconds: Math.round(currentDocDwellTotal / 1000),
-        documentTitle: documentTitle || 'Current Document',
-      });
-    }
-
-    // 4. Retrieve current session speed trend points
-    let currentSessionSpeedTrend: SessionSpeedProgressPoint[] = [];
-    if (active && active.speedPoints && active.speedPoints.length > 0) {
-      currentSessionSpeedTrend = [...active.speedPoints];
-    } else {
+    let savedSpeedTrend: SessionSpeedProgressPoint[] = [];
+    if (!activeSessionRef.current || activeSessionRef.current.speedPoints.length === 0) {
       try {
         const saved = safeStorage.getItem(STORAGE_KEY_CURRENT_SPEED_TREND);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            currentSessionSpeedTrend = parsed;
+            savedSpeedTrend = parsed;
           }
         }
       } catch {
@@ -545,75 +422,29 @@ export function useReadingHeatmap({
       }
     }
 
-    // If completely empty, generate starting anchor point
-    if (currentSessionSpeedTrend.length === 0) {
-      const startingWpm = (warmupStatus?.isWarmingUp ? warmupStatus.currentWpm : wpm) || 320;
-      currentSessionSpeedTrend = [
-        {
-          second: 0,
-          timeLabel: '0:00',
-          wpm: startingWpm,
-          targetWpm: wpm,
-          wordsRead: activeWords || (currentDocWordsCount > 0 ? 1 : 0),
-          wordIndex: currentIndex,
-        },
-      ];
-    }
-
-    const currentSessionWordsRead = active
-      ? active.wordsSet.size
-      : (currentSessionSpeedTrend[currentSessionSpeedTrend.length - 1]?.wordsRead || currentDocWordsCount);
-
-    const currentSessionDwellMs = active
-      ? active.dwellMs
-      : ((currentSessionSpeedTrend[currentSessionSpeedTrend.length - 1]?.second || 0) * 1000 || currentDocDwellTotal);
-
-    let currentSessionPeakWpm = currentSessionSpeedTrend.reduce((max, pt) => Math.max(max, pt.wpm), 0);
-    if (currentSessionPeakWpm < 10) currentSessionPeakWpm = wpm;
-
-    const currentSessionAvgWpm = active && active.dwellMs > 1000 && active.wordsSet.size > 0
-      ? Math.round(active.wordsSet.size / (active.dwellMs / 60000))
-      : (wpmHistory.length > 0 ? wpmHistory[wpmHistory.length - 1].avgWpm : wpm);
-
-    // 5. Complexity breakdown from heatmap buckets
-    let fastWords = 0;
-    let steadyWords = 0;
-    let complexWords = 0;
-    let unreadWords = 0;
-
-    for (const b of heatmapData.buckets) {
-      const bucketWordCount = Math.max(1, b.endWord - b.startWord + 1);
-      if (b.complexityLevel === 'low') fastWords += bucketWordCount;
-      else if (b.complexityLevel === 'moderate') steadyWords += bucketWordCount;
-      else if (b.complexityLevel === 'high' || b.complexityLevel === 'peak') complexWords += bucketWordCount;
-      else unreadWords += bucketWordCount;
-    }
-
-    return {
-      totalWordsRead,
-      totalReadingTimeMs,
-      totalSessionsCount,
-      overallAverageWpm,
-      currentDocWordsRead: currentDocWordsCount,
-      currentDocDwellMs: currentDocDwellTotal,
-      currentDocAvgWpm,
-      wpmHistory,
-      recentSessions: pastSessions,
-      currentSessionSpeedTrend,
-      currentSessionWordsRead,
-      currentSessionDwellMs,
-      currentSessionAvgWpm,
-      currentSessionPeakWpm,
-      isAutoPaused: Boolean(isAutoPaused),
-      complexityBreakdown: {
-        fastWords,
-        steadyWords,
-        complexWords,
-        unreadWords,
-      },
-    };
+    const active = activeSessionRef.current;
+    return computeReadingStatsSummary({
+      dwellTimes: trackerRef.current.dwellTimes,
+      pastSessions,
+      activeSession: active
+        ? {
+            id: active.id,
+            startTime: active.startTime,
+            wordsRead: active.wordsSet.size,
+            dwellMs: active.dwellMs,
+            targetWpm: active.targetWpm,
+            documentTitle: active.documentTitle,
+            speedPoints: active.speedPoints,
+          }
+        : null,
+      savedSpeedTrend,
+      heatmapBuckets: heatmapData.buckets,
+      targetWpm: wpm,
+      documentTitle,
+      isAutoPaused,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pastSessions, heatmapData, wpm, documentTitle, renderTick, isAutoPaused, warmupStatus]);
+  }, [pastSessions, heatmapData, wpm, documentTitle, renderTick, isAutoPaused]);
 
   // Compute actual reading run metrics (for completion screen actual WPM)
   const currentRunStats: ReadingRunStats = useMemo(() => {

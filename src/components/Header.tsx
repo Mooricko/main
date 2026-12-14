@@ -13,7 +13,7 @@ import {
   Activity
 } from 'lucide-react';
 import { ReaderSettings, ReaderViewMode } from '../types';
-import { THEME_CONFIGS, HIGHLIGHT_COLORS } from '../utils/themeStyles';
+import { THEME_CONFIGS, getHighlightThemeTokens } from '../utils/themeStyles';
 import { KhoroosLogo } from './KhoroosLogo';
 
 interface HeaderProps {
@@ -55,8 +55,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenTimerModal,
   onOpenStatsModal,
 }) => {
-  const theme = THEME_CONFIGS[settings.theme];
-  const highlight = HIGHLIGHT_COLORS[settings.highlightColor];
+  const theme = THEME_CONFIGS[settings.theme] || THEME_CONFIGS.midnight;
+  const highlightTokens = getHighlightThemeTokens(settings.highlightColor, settings.theme);
 
   return (
     <header
@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Reading Statistics"
               className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold ${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} transition-all shadow-xs`}
             >
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              <Activity className={`w-3.5 h-3.5 ${theme.isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
               <span className="hidden md:inline [@media(max-height:500px)]:hidden">Stats</span>
             </button>
           )}
@@ -114,17 +114,17 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Focus Timer"
               className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold transition-all ${
                 isTimerSet
-                  ? `${highlight.bgBadge} border font-mono shadow-xs`
+                  ? `${highlightTokens.badgeClass} border font-mono shadow-xs`
                   : `${theme.borderClass} ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface}`
               }`}
             >
-              <Timer className={`w-3.5 h-3.5 ${isTimerRunning ? 'animate-pulse text-red-500' : ''}`} />
+              <Timer className={`w-3.5 h-3.5 ${isTimerRunning ? 'animate-pulse' : ''}`} />
               <span className={isTimerSet ? 'font-mono' : 'hidden md:inline [@media(max-height:500px)]:hidden'}>
                 {isTimerSet ? timerFormatted : 'Timer'}
               </span>
               {isTimerSet && settings.doNotDisturb && (
                 <span title="Do Not Disturb Active">
-                  <BellOff className="w-3 h-3 text-red-400" />
+                  <BellOff className="w-3 h-3" />
                 </span>
               )}
             </button>
@@ -145,7 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
             {settings.theme === 'light' ? (
               <Moon className="w-4 h-4 text-slate-700" />
             ) : (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className={`w-4 h-4 ${theme.isLight ? 'text-amber-700' : 'text-amber-300'}`} />
             )}
           </button>
 
@@ -192,7 +192,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mode Switcher & Direct Open Text Action (moves inline on short landscape viewports) */}
       <div 
         id="mode-switcher-bar"
-        className={`w-full border-t ${theme.borderClass} bg-black/10 py-1 sm:py-1.5 px-2.5 sm:px-6 flex items-center justify-between sm:justify-center gap-2 sm:gap-3 [@media(max-height:500px)_and_(min-width:640px)]:order-2 [@media(max-height:500px)_and_(min-width:640px)]:w-auto [@media(max-height:500px)_and_(min-width:640px)]:border-t-0 [@media(max-height:500px)_and_(min-width:640px)]:bg-transparent [@media(max-height:500px)_and_(min-width:640px)]:p-0 [@media(max-height:500px)_and_(min-width:640px)]:gap-2`}
+        className={`w-full border-t ${theme.borderClass} ${theme.bgClass} py-1 sm:py-1.5 px-2.5 sm:px-6 flex items-center justify-between sm:justify-center gap-2 sm:gap-3 [@media(max-height:500px)_and_(min-width:640px)]:order-2 [@media(max-height:500px)_and_(min-width:640px)]:w-auto [@media(max-height:500px)_and_(min-width:640px)]:border-t-0 [@media(max-height:500px)_and_(min-width:640px)]:bg-transparent [@media(max-height:500px)_and_(min-width:640px)]:p-0 [@media(max-height:500px)_and_(min-width:640px)]:gap-2`}
       >
         {onOpenTextInput && (
           <button
@@ -200,26 +200,27 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenTextInput}
             title="Open text — paste text, open a file, import a link, or try a sample (Ctrl/Cmd + O)"
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary} hover:brightness-110 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary} hover:brightness-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500`}
           >
             <FilePlus2
               className="w-3.5 h-3.5 shrink-0"
-              style={{ color: highlight.hex }}
+              style={{ color: highlightTokens.textHex }}
               aria-hidden="true"
             />
             <span>Open text</span>
           </button>
         )}
 
-        <div className="flex items-center p-0.5 sm:p-1 rounded-xl bg-black/20 border border-white/5 shadow-xs">
+        <div className={`flex items-center p-0.5 sm:p-1 rounded-xl border shadow-xs ${theme.switcherTrackClass}`}>
           <button
             id="view-mode-rsvp-btn"
             type="button"
             onClick={() => onToggleViewMode('rsvp')}
+            aria-pressed={viewMode === 'rsvp'}
             className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
               viewMode === 'rsvp'
-                ? `${highlight.bgBadge} border shadow-xs`
-                : `${theme.textMuted} hover:${theme.textPrimary}`
+                ? `${highlightTokens.badgeClass} border shadow-xs`
+                : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
             }`}
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
@@ -230,10 +231,11 @@ export const Header: React.FC<HeaderProps> = ({
             id="view-mode-flow-btn"
             type="button"
             onClick={() => onToggleViewMode('flow')}
+            aria-pressed={viewMode === 'flow'}
             className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
               viewMode === 'flow'
-                ? `${highlight.bgBadge} border shadow-xs`
-                : `${theme.textMuted} hover:${theme.textPrimary}`
+                ? `${highlightTokens.badgeClass} border shadow-xs`
+                : `border border-transparent ${theme.textMuted} hover:${theme.textPrimary}`
             }`}
           >
             <AlignLeft className="w-3.5 h-3.5 shrink-0" />

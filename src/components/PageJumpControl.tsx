@@ -11,7 +11,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
-import { InputSourceType } from '../types';
+import { InputSourceType, ThemeId } from '../types';
+import { getTheme } from '../utils/themeStyles';
 
 interface PageJumpControlProps {
   sourceType?: InputSourceType;
@@ -24,6 +25,7 @@ interface PageJumpControlProps {
   onJumpSection?: (sectionIdx: number) => void;
   onJumpPercent?: (percent: number) => void;
   className?: string;
+  themeId?: ThemeId;
 }
 
 export const PageJumpControl: React.FC<PageJumpControlProps> = ({
@@ -37,7 +39,9 @@ export const PageJumpControl: React.FC<PageJumpControlProps> = ({
   onJumpSection,
   onJumpPercent,
   className = '',
+  themeId = 'midnight',
 }) => {
+  const theme = getTheme(themeId);
   const isPdf = sourceType === 'pdf' && totalPages > 0;
   const isSectionBased = (sourceType === 'markdown' || sourceType === 'txt' || sourceType === 'text') && totalSections > 0;
 
@@ -109,17 +113,17 @@ export const PageJumpControl: React.FC<PageJumpControlProps> = ({
 
   return (
     <div className={`flex items-center gap-2 text-xs font-mono select-none ${className}`}>
-      <span className="text-slate-400 font-sans font-medium">
+      <span className={`${theme.textMuted} font-sans font-medium`}>
         {isPdf ? 'Page' : isSectionBased ? 'Section' : 'Position'}
       </span>
 
-      <div className="flex items-center border border-slate-700 bg-slate-900/90 rounded-lg p-0.5 shadow-inner">
+      <div className={`flex items-center border ${theme.borderClass} ${theme.inputBg} rounded-lg p-0.5 shadow-inner`}>
         {/* Previous Button */}
         <button
           type="button"
           onClick={handlePrev}
           aria-label="Previous page or section"
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          className={`p-1 rounded ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} disabled:opacity-40 disabled:pointer-events-none transition-colors`}
           disabled={isPdf ? currentPage <= 1 : isSectionBased ? currentSection <= 0 : currentPercent <= 0}
         >
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -133,12 +137,12 @@ export const PageJumpControl: React.FC<PageJumpControlProps> = ({
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value.replace(/[^0-9]/g, ''))}
           onKeyDown={handleKeyDown}
-          className="w-12 sm:w-14 text-center bg-transparent text-white font-bold text-xs focus:outline-none focus:ring-1 focus:ring-red-500 rounded py-0.5 px-1"
+          className={`w-12 sm:w-14 text-center bg-transparent ${theme.textPrimary} font-bold text-xs focus:outline-none focus:ring-1 focus:ring-red-500 rounded py-0.5 px-1`}
           aria-label="Page or section number"
         />
 
         {/* Suffix total */}
-        <span className="text-slate-500 px-1">
+        <span className={`${theme.textMuted} px-1`}>
           {isPdf ? `/ ${totalPages}` : isSectionBased ? `/ ${totalSections}` : '%'}
         </span>
 
@@ -147,7 +151,7 @@ export const PageJumpControl: React.FC<PageJumpControlProps> = ({
           type="button"
           onClick={handleNext}
           aria-label="Next page or section"
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          className={`p-1 rounded ${theme.textMuted} hover:${theme.textPrimary} hover:${theme.accentSurface} disabled:opacity-40 disabled:pointer-events-none transition-colors`}
           disabled={isPdf ? currentPage >= totalPages : isSectionBased ? currentSection >= totalSections - 1 : currentPercent >= 100}
         >
           <ChevronRight className="w-3.5 h-3.5" />
@@ -158,7 +162,7 @@ export const PageJumpControl: React.FC<PageJumpControlProps> = ({
       <button
         type="button"
         onClick={handleApplyJump}
-        className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-sans font-semibold text-xs transition-colors flex items-center gap-1 shadow-sm"
+        className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-sans font-semibold text-xs transition-colors flex items-center gap-1 shadow-sm cursor-pointer"
       >
         <span>Go</span>
         <ArrowRight className="w-3 h-3" />

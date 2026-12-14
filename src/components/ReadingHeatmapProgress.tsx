@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useMemo } from 'react';
 import { HighlightedWordParts, ReadingHeatmapData, HeatmapBucket } from '../types';
-import { ThemeConfig } from '../utils/themeStyles';
+import { ThemeConfig, getSemanticChipClass } from '../utils/themeStyles';
 import { Flame, Clock, Info, ChevronUp, ChevronDown, CheckCircle2, Activity } from 'lucide-react';
 
 export interface ReadingHeatmapProgressProps {
@@ -132,7 +132,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
           <span className={`${theme.textMuted} whitespace-nowrap`}>
             Word <strong className={theme.textPrimary}>{currentIndex + 1}</strong> of {totalWords}
           </span>
-          <span className="hidden min-[380px]:inline-block text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800/60 border border-slate-700/60 text-slate-300 whitespace-nowrap">
+          <span className={`hidden min-[380px]:inline-block text-[10px] px-1.5 py-0.5 rounded-full border whitespace-nowrap ${getSemanticChipClass('neutral', theme.isLight)}`}>
             {formattedTotalDwell} read
           </span>
           {onOpenStatsModal && (
@@ -140,7 +140,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
               id="open-stats-from-heatmap-btn"
               type="button"
               onClick={onOpenStatsModal}
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer whitespace-nowrap"
+              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap hover:brightness-95 ${getSemanticChipClass('emerald', theme.isLight)}`}
               title="Open Reading Statistics Modal (WPM over time, words read, sessions)"
             >
               <Activity className="w-2.5 h-2.5" />
@@ -151,10 +151,10 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
             <button
               type="button"
               onClick={() => setShowComplexDrawer((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-colors whitespace-nowrap"
+              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border transition-colors whitespace-nowrap hover:brightness-95 ${getSemanticChipClass('red', theme.isLight)}`}
               title="Click to view identified complex sections"
             >
-              <Flame className="w-3 h-3 text-red-400 fill-red-400/50" />
+              <Flame className="w-3 h-3" />
               <span>{complexBuckets.length} complex {complexBuckets.length === 1 ? 'part' : 'parts'}</span>
               {showComplexDrawer ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronUp className="w-2.5 h-2.5" />}
             </button>
@@ -163,10 +163,10 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
 
         <div className="flex items-center gap-2.5 shrink-0">
           {/* Subtle Heatmap Scale Legend */}
-          <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-slate-400 font-sans" title="Heatmap Color Scale: Green (Fast/Skimmed) to Red (High Dwell / Complex)">
-            <span className="text-emerald-400">Fast</span>
+          <div className={`hidden sm:flex items-center gap-1.5 text-[10px] font-sans font-medium ${theme.textMuted}`} title="Heatmap Color Scale: Green (Fast/Skimmed) to Red (High Dwell / Complex)">
+            <span className={theme.isLight ? 'text-emerald-800' : 'text-emerald-300'}>Fast</span>
             <div className="w-12 h-1.5 rounded-full bg-gradient-to-r from-[#10b981] via-[#f59e0b] to-[#ef4444]" />
-            <span className="text-red-400">Complex</span>
+            <span className={theme.isLight ? 'text-red-700' : 'text-red-300'}>Complex</span>
           </div>
 
           <span className={`font-bold ${theme.textPrimary} tabular-nums`}>
@@ -202,7 +202,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
         className="relative w-full h-3.5 sm:h-5 [@media(max-height:500px)]:h-3.5 rounded-lg cursor-pointer touch-none group flex items-center focus:outline-none focus:ring-2 focus:ring-red-500/50"
       >
         {/* Base Background Track */}
-        <div className="absolute inset-x-0 h-2 sm:h-2.5 rounded-full bg-slate-800/80 border border-slate-700/50 overflow-hidden shadow-inner" />
+        <div className={`absolute inset-x-0 h-2 sm:h-2.5 rounded-full border overflow-hidden shadow-inner ${theme.isLight ? 'bg-slate-200 border-slate-300' : 'bg-slate-800/80 border-slate-700/50'}`} />
 
         {/* Heatmap Gradient Track */}
         <div
@@ -214,7 +214,7 @@ export const ReadingHeatmapProgress: React.FC<ReadingHeatmapProgressProps> = ({
         >
           {/* Subtle unread veil for the portion of text not yet reached */}
           <div
-            className="absolute top-0 bottom-0 right-0 bg-slate-900/60 backdrop-blur-[1px] transition-all duration-150 pointer-events-none"
+            className={`absolute top-0 bottom-0 right-0 backdrop-blur-[1px] transition-all duration-150 pointer-events-none ${theme.isLight ? 'bg-slate-200/75' : 'bg-slate-900/60'}`}
             style={{
               left: `${Math.min(100, Math.max(0, currentPositionPct))}%`,
             }}

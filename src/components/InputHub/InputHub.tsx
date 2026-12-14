@@ -20,7 +20,11 @@ import {
 import { isUrlString, isMarkdownString } from '../../services/import/detectInput';
 import { calculateTextStats, isRtlText } from '../../utils/textParser';
 import { classifyDocumentScale } from '../../utils/performanceDiagnostics';
-import { HIGHLIGHT_COLORS } from '../../utils/themeStyles';
+import {
+  getTheme,
+  getHighlightThemeTokens,
+  getSemanticChipClass,
+} from '../../utils/themeStyles';
 import { workerProcessingService } from '../../services/worker/workerProcessingService';
 import { SAMPLE_TEXTS } from '../../data/sampleTexts';
 
@@ -81,7 +85,8 @@ export const InputHub: React.FC<InputHubProps> = ({
     };
   }, []);
 
-  const highlight = HIGHLIGHT_COLORS[settings.highlightColor] || HIGHLIGHT_COLORS.red;
+  const theme = getTheme(settings.theme);
+  const highlightTokens = getHighlightThemeTokens(settings.highlightColor, settings.theme);
 
   // React 18 useDeferredValue ensures typing inside the textarea remains 60fps responsive
   // even for 100,000+ character documents, avoiding synchronous blocking stats calculations.
@@ -438,10 +443,11 @@ export const InputHub: React.FC<InputHubProps> = ({
   const quickSamples = SAMPLE_TEXTS.slice(0, 3);
 
   return (
-    <div id="universal-text-input-hub" className="flex flex-col text-slate-200 space-y-5">
+    <div id="universal-text-input-hub" className={`flex flex-col ${theme.textPrimary} space-y-5`}>
       {/* Status / Error Banner */}
       <ImportStatus
         state={importState}
+        themeId={settings.theme}
         onRetry={() => {
           if (lastAttemptedFile) handleFileSelect(lastAttemptedFile);
           else if (lastAttemptedUrl) handleImportUrl(lastAttemptedUrl);
@@ -466,8 +472,8 @@ export const InputHub: React.FC<InputHubProps> = ({
 
       {/* Active Drag-in Highlight Banner */}
       {isDraggingOver && (
-        <div className="p-3.5 rounded-2xl bg-red-500/15 border-2 border-dashed border-red-500 text-red-200 text-xs font-semibold flex items-center justify-center gap-2.5 animate-pulse shadow-lg shadow-red-500/10">
-          <Upload className="w-4 h-4 text-red-400 shrink-0" />
+        <div className={`p-3.5 rounded-2xl border-2 border-dashed text-xs font-semibold flex items-center justify-center gap-2.5 animate-pulse shadow-lg ${highlightTokens.badgeClass}`}>
+          <Upload className="w-4 h-4 shrink-0" />
           <span>Drop a file or link anywhere to import</span>
         </div>
       )}
@@ -478,21 +484,21 @@ export const InputHub: React.FC<InputHubProps> = ({
           <label
             id="input-hub-paste-heading"
             htmlFor="universal-text-input"
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+            className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${theme.textPrimary}`}
           >
-            <FileText className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <FileText className={`w-3.5 h-3.5 ${theme.textMuted}`} aria-hidden="true" />
             <span>Paste text</span>
           </label>
 
           <button
             type="button"
             onClick={handlePasteClipboard}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors px-2 py-1 rounded-md hover:bg-slate-800 cursor-pointer"
+            className={`flex items-center gap-1.5 text-xs ${theme.textMuted} hover:${theme.textPrimary} transition-colors px-2 py-1 rounded-md hover:${theme.accentSurface} cursor-pointer`}
           >
             {copySuccess ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400">Pasted!</span>
+                <Check className={`w-3.5 h-3.5 ${theme.isLight ? 'text-emerald-700' : 'text-emerald-300'}`} />
+                <span className={theme.isLight ? 'text-emerald-700 font-semibold' : 'text-emerald-300 font-semibold'}>Pasted!</span>
               </>
             ) : (
               <>
@@ -504,12 +510,13 @@ export const InputHub: React.FC<InputHubProps> = ({
         </div>
 
         <input
+          id="document-title-input"
           type="text"
           value={docTitle}
           onChange={(e) => setDocTitle(e.target.value)}
           placeholder="Document Title (Optional)"
           aria-label="Document Title (Optional)"
-          className="w-full bg-transparent border-b border-slate-800 hover:border-slate-700 focus:border-red-500 text-xs font-medium text-slate-300 placeholder-slate-500 px-1 py-1 focus:outline-none transition-colors"
+          className={`w-full bg-transparent border-b ${theme.borderClass} focus:border-red-500 text-xs font-medium ${theme.textPrimary} ${theme.placeholderClass} px-1 py-1.5 focus:outline-none transition-colors`}
         />
 
         <textarea
@@ -522,13 +529,13 @@ export const InputHub: React.FC<InputHubProps> = ({
           rows={4}
           disabled={isProcessing}
           placeholder="Paste articles, essays, notes, or Markdown here..."
-          className={`w-full p-3.5 rounded-xl bg-slate-900/80 border border-slate-700/80 hover:border-slate-600 focus:border-red-500 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-500/50 resize-y transition-all ${
+          className={`w-full p-3.5 rounded-xl border text-xs sm:text-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500/50 resize-y transition-all ${theme.inputFieldClass} ${
             isRtl ? 'font-vazirmatn text-right leading-relaxed' : 'font-sans'
           }`}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0">
+          <div className={`flex flex-wrap items-center gap-2 text-xs ${theme.textMuted} min-w-0`}>
             {isDetectedUrl ? (
               <button
                 type="button"
@@ -536,24 +543,24 @@ export const InputHub: React.FC<InputHubProps> = ({
                   setUrlInputValue(pastedText.trim());
                   setPastedText('');
                 }}
-                className="px-2 py-0.5 rounded-full bg-blue-950/60 border border-blue-800/60 text-blue-400 hover:text-blue-300 hover:bg-blue-900/60 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                className={`px-2 py-0.5 rounded-full border text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer hover:brightness-95 ${getSemanticChipClass('blue', theme.isLight)}`}
                 title="Transfer to Import link"
               >
                 <span>Web Article URL</span>
                 <span className="underline ml-1">Show Preview</span>
               </button>
             ) : isDetectedMarkdown ? (
-              <span className="px-2 py-0.5 rounded-full bg-purple-950/60 border border-purple-800/60 text-purple-400 text-[11px] font-medium">
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${getSemanticChipClass('purple', theme.isLight)}`}>
                 Markdown formatting
               </span>
             ) : isRtl ? (
-              <span className="px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-800/60 text-amber-400 text-[11px] font-medium font-vazirmatn">
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-medium font-vazirmatn ${getSemanticChipClass('amber', theme.isLight)}`}>
                 راست‌چین (RTL)
               </span>
             ) : null}
 
             {docScale !== 'normal' && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-800/60 text-emerald-400 text-[11px] font-medium">
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${getSemanticChipClass('emerald', theme.isLight)}`}>
                 {docScale === 'extreme' ? 'Extreme Document' : docScale === 'very-large' ? 'Book-Length' : 'Large Document'}
               </span>
             )}
@@ -563,8 +570,8 @@ export const InputHub: React.FC<InputHubProps> = ({
                 {stats.wordCount.toLocaleString()} words • ~{stats.estimatedMinutes}m at {settings.wpm} WPM
               </span>
             ) : (
-              <span className="text-[11px] text-slate-500 hidden sm:inline">
-                Press <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">⌘+Enter</kbd> to read
+              <span className={`text-[11px] ${theme.textMuted} hidden sm:inline`}>
+                Press <kbd className={`px-1 py-0.5 rounded border font-mono ${theme.accentSurface} ${theme.borderClass} ${theme.textPrimary}`}>⌘+Enter</kbd> to read
               </span>
             )}
           </div>
@@ -574,13 +581,20 @@ export const InputHub: React.FC<InputHubProps> = ({
             type="button"
             onClick={handleStartReading}
             disabled={!pastedText.trim() || isProcessing}
-            style={{
-              backgroundColor: pastedText.trim() && !isProcessing ? highlight.hex : undefined,
-            }}
+            style={
+              pastedText.trim() && !isProcessing
+                ? {
+                    backgroundColor: highlightTokens.solidBgHex,
+                    color: highlightTokens.solidTextHex,
+                  }
+                : undefined
+            }
             className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
               pastedText.trim() && !isProcessing
-                ? 'text-white shadow-lg shadow-red-500/20 hover:opacity-95 active:scale-95 cursor-pointer'
-                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                ? 'shadow-lg hover:brightness-110 active:scale-95 cursor-pointer'
+                : theme.isLight
+                ? 'bg-slate-200 text-slate-600 border border-slate-300 cursor-not-allowed'
+                : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
             }`}
           >
             <span>{isDetectedUrl ? 'Import Link & Read' : 'Start Reading'}</span>
@@ -590,34 +604,35 @@ export const InputHub: React.FC<InputHubProps> = ({
       </section>
 
       {/* 2. Open file */}
-      <section aria-labelledby="input-hub-file-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+      <section aria-labelledby="input-hub-file-heading" className={`space-y-2 pt-4 border-t ${theme.borderClass}`}>
         <div className="flex items-center justify-between gap-2">
           <h3
             id="input-hub-file-heading"
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+            className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${theme.textPrimary}`}
           >
-            <Upload className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <Upload className={`w-3.5 h-3.5 ${theme.textMuted}`} aria-hidden="true" />
             <span>Open file</span>
           </h3>
-          <span className="text-[11px] font-mono text-slate-500 uppercase">TXT · MD · PDF</span>
+          <span className={`text-[11px] font-mono ${theme.textMuted} uppercase`}>TXT · MD · PDF</span>
         </div>
 
         <DropZone
           onFileSelect={handleFileSelect}
           onUrlSelect={handleImportUrl}
           highlightColor={settings.highlightColor}
+          themeId={settings.theme}
           disabled={isProcessing}
         />
       </section>
 
       {/* 3. Import link */}
-      <section aria-labelledby="input-hub-link-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+      <section aria-labelledby="input-hub-link-heading" className={`space-y-2 pt-4 border-t ${theme.borderClass}`}>
         <label
           id="input-hub-link-heading"
           htmlFor="url-import-input"
-          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+          className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${theme.textPrimary}`}
         >
-          <Link2 className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+          <Link2 className={`w-3.5 h-3.5 ${theme.textMuted}`} aria-hidden="true" />
           <span>Import link</span>
         </label>
 
@@ -625,6 +640,7 @@ export const InputHub: React.FC<InputHubProps> = ({
           onImportUrl={handleImportUrl}
           isLoading={isProcessing}
           highlightColor={settings.highlightColor}
+          themeId={settings.theme}
           disabled={isProcessing}
           wpm={settings.wpm}
           externalUrl={urlInputValue}
@@ -633,13 +649,13 @@ export const InputHub: React.FC<InputHubProps> = ({
       </section>
 
       {/* 4. Try a sample */}
-      <section aria-labelledby="input-hub-samples-heading" className="space-y-2 pt-4 border-t border-slate-800/80">
+      <section aria-labelledby="input-hub-samples-heading" className={`space-y-2 pt-4 border-t ${theme.borderClass}`}>
         <div className="flex items-center justify-between gap-2">
           <h3
             id="input-hub-samples-heading"
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+            className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${theme.textPrimary}`}
           >
-            <BookOpen className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <BookOpen className={`w-3.5 h-3.5 ${theme.textMuted}`} aria-hidden="true" />
             <span>Try a sample</span>
           </h3>
 
@@ -648,7 +664,7 @@ export const InputHub: React.FC<InputHubProps> = ({
               id="browse-all-samples-btn"
               type="button"
               onClick={onOpenSamples}
-              className="text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+              className={`text-xs font-medium ${theme.textMuted} hover:${theme.textPrimary} transition-colors cursor-pointer`}
             >
               All samples ({SAMPLE_TEXTS.length}) →
             </button>
@@ -663,24 +679,27 @@ export const InputHub: React.FC<InputHubProps> = ({
               type="button"
               disabled={isProcessing}
               onClick={() => handleQuickSampleSelect(sample)}
-              className="group w-full text-left px-3 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`group w-full text-left px-3 py-2.5 rounded-xl ${theme.inputBg} hover:${theme.accentSurface} border ${theme.borderClass} transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500`}
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-200 group-hover:text-white truncate">
+                  <span className={`text-xs font-semibold ${theme.textPrimary} truncate`}>
                     {sample.title}
                   </span>
                   {idx === 0 && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium shrink-0">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium shrink-0 ${getSemanticChipClass('neutral', theme.isLight)}`}>
                       Sample
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className={`text-[11px] ${theme.textMuted} mt-0.5`}>
                   {sample.wordCount} words{sample.category ? ` • ${sample.category}` : ''}
                 </div>
               </div>
-              <span className="text-xs font-medium text-red-400 group-hover:translate-x-0.5 transition-transform shrink-0">
+              <span
+                className="text-xs font-semibold group-hover:translate-x-0.5 transition-transform shrink-0"
+                style={{ color: highlightTokens.textHex }}
+              >
                 Open →
               </span>
             </button>
